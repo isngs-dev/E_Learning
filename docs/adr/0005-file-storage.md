@@ -1,6 +1,6 @@
 # ADR 0005: DigitalOcean Spaces private storage with quarantine-then-promote uploads
 
-- Status: Accepted (implementation in Sprint 2)
+- Status: Accepted, implemented in Sprint 2
 - Date: 2026-12-04
 - Owner: Engineering (Sprint 0)
 
@@ -19,3 +19,13 @@ D-27 approved DigitalOcean Spaces. Render has no object storage, and Render disk
 ## Consequences
 
 Encryption at rest must be confirmed with DigitalOcean (D-30). File backups need a scheduled cross-region copy (D-31).
+
+## Implementation notes (Sprint 2)
+
+- Adapter: `apps/api/src/lib/storage.ts` (AWS SDK v3, path-style URLs so there is one storage origin for the CSP, checksums only when required so presigned part URLs work). Config: `STORAGE_ENDPOINT`, `STORAGE_REGION`, `STORAGE_BUCKET`, `STORAGE_ACCESS_KEY_ID`, `STORAGE_SECRET_ACCESS_KEY`; https is required in production except on loopback.
+- Upload: `POST /api/v1/admin/topics/:id/uploads` refuses types and sizes outside D-20, then opens a multipart upload into `quarantine/`. The browser asks for part links in batches (15-minute links, 16 MiB parts, 3 in parallel) and completes the upload, which adds the resource and queues `courses.verify-upload` in one transaction.
+- Verification (worker): stored size must equal the declared size and the limit; the signature must match the extension (`%PDF-`, MP4 `ftyp`, WebM EBML + `webm`, Office ZIP with `[Content_Types].xml` and the right main part; macro projects are rejected). Only the first 4 KB and the ZIP directory are read. Passed files are copied to `content/` with the right content type; failed files are deleted and the reason is shown to the Admin. No antivirus yet (D-37).
+- Delivery: `GET /api/v1/{admin|learner}/resources/:id/file` checks access (learners: enrolment, visible course, live module/topic/resource, `AVAILABLE` file; otherwise 404) and answers `302` to a 5-minute presigned GET with `Cache-Control: no-store`, the detected content type and an RFC 6266 `Content-Disposition` (PDF and video inline, Office files as attachments). The video player asks for a fresh link if one expires mid-playback.
+- Clean-up: the worker job `courses.purge-abandoned-uploads` (hourly) removes uploads never attached to a resource after 24 hours. On Spaces, also add the 7-day lifecycle rule for `quarantine/` and incomplete multipart uploads when the bucket is created.
+- Bucket set-up: `npm run storage:setup -w @elearning/api` (or `node apps/api/dist/cli/storage-setup.js` hosted) creates the bucket if needed and sets CORS to allow `PUT/GET/HEAD` from `PUBLIC_ORIGIN` and expose `ETag`.
+- Local and CI: SeaweedFS 4.56 (`chrislusf/seaweedfs`), since MinIO's images are no longer published. Verified against it: per-origin CORS, presigned multipart, range reads, server-side copy, and refusal of unsigned, tampered and expired requests.

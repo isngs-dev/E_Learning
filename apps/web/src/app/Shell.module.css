@@ -22,6 +22,7 @@
 
 .topBar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-3);
   min-height: 3.5rem;
@@ -31,6 +32,7 @@
 }
 
 .wordmark {
+  flex: 1 1 0;
   min-width: 0;
   color: var(--color-text-primary);
   font-family: var(--font-serif);
@@ -96,6 +98,7 @@
   color: var(--color-text-secondary);
   font-weight: var(--weight-medium);
   text-decoration: none;
+  white-space: nowrap;
 }
 
 .navLink:hover {
@@ -121,7 +124,12 @@
   display: block;
 }
 
-/* Top navigation (Learner) */
+/* Top navigation (Learner): its own row on narrow screens */
+.topNav {
+  order: 1;
+  flex-basis: 100%;
+}
+
 .topNav .navList {
   display: flex;
 }
@@ -152,7 +160,13 @@
   }
 
   .wordmark {
+    flex: 0 1 auto;
     font-size: var(--text-body);
+  }
+
+  .topNav {
+    order: 0;
+    flex-basis: auto;
   }
 
   .userName {

@@ -5,6 +5,7 @@ import {
   FieldError,
   Input,
   Label,
+  TextArea,
   Text,
   ToggleButton,
   type TextFieldProps as AriaTextFieldProps,
@@ -21,6 +22,8 @@ export interface TextFieldProps extends Omit<
   description?: string;
   /** Adds a show/hide control for password fields. */
   revealable?: boolean;
+  /** Multi-line text (descriptions). */
+  multiline?: boolean;
 }
 
 /** Human messages for native constraint failures; server and custom messages pass through. */
@@ -50,6 +53,7 @@ export function TextField({
   label,
   description,
   revealable = false,
+  multiline = false,
   type = 'text',
   ...props
 }: TextFieldProps) {
@@ -67,7 +71,11 @@ export function TextField({
         </Text>
       )}
       <div className={cx(styles.control)}>
-        <Input className={cx(styles.input)} />
+        {multiline ? (
+          <TextArea className={cx(styles.input, styles.textarea)} rows={4} />
+        ) : (
+          <Input className={cx(styles.input)} />
+        )}
         {revealable && (
           <ToggleButton
             className={cx(styles.reveal)}

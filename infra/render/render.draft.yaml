@@ -27,10 +27,18 @@ envVarGroups:
         value: E-Learning <no-reply@learning.example.com> # PLACEHOLDER — verified sender
       - key: AUTH_SECRET
         generateValue: true
+      # DigitalOcean Spaces (D-27, ADR 0005). Region pending D-28; bucket created and its
+      # CORS rule set once with `node apps/api/dist/cli/storage-setup.js`.
+      - key: STORAGE_ENDPOINT
+        value: https://REGION.digitaloceanspaces.com # PLACEHOLDER — pending D-28
+      - key: STORAGE_REGION
+        value: us-east-1 # Spaces accepts this value for request signing
+      - key: STORAGE_BUCKET
+        value: elearning-production-content # PLACEHOLDER
       # Secrets added in the Render dashboard, never committed:
       # DATABASE_RUNTIME_ROLE (once the runtime role exists)
       # SMTP_PASSWORD (SendGrid API key with Mail Send permission only)
-      # Spaces credentials (Sprint 2)
+      # STORAGE_ACCESS_KEY_ID, STORAGE_SECRET_ACCESS_KEY (Spaces key limited to this bucket)
 
 services:
   - type: web

@@ -8,7 +8,9 @@ import type { AppConfig } from './config/env.ts';
 import type { Database } from './db/client.ts';
 import type { JobQueue } from './jobs/queue.ts';
 import { loggerOptions } from './lib/logger.ts';
+import { createStorage } from './lib/storage.ts';
 import { generateRequestId, REQUEST_ID_HEADER } from './lib/request-id.ts';
+import { courseRoutes } from './modules/courses/routes.ts';
 import { healthRoutes } from './modules/health/routes.ts';
 import { registerAccessControl } from './modules/identity/access.ts';
 import { createAuth } from './modules/identity/auth.ts';
@@ -45,7 +47,8 @@ export async function buildApp({ config, database, jobs }: AppDependencies) {
     reply.header(REQUEST_ID_HEADER, request.id);
   });
 
-  await registerSecurityHeaders(app);
+  const storage = createStorage(config);
+  await registerSecurityHeaders(app, { storageOrigin: storage.origin });
   // Order matters: cross-site requests are rejected before any session lookup.
   registerCsrfProtection(app, config.PUBLIC_ORIGIN);
   const auth = createAuth({ db: database.db, config, logger: app.log });
@@ -58,6 +61,7 @@ export async function buildApp({ config, database, jobs }: AppDependencies) {
   await app.register(healthRoutes, { pingDatabase: database.ping });
   await app.register(identityRoutes, { auth, database, jobs });
   await app.register(userRoutes, { database, jobs });
+  await app.register(courseRoutes, { database, storage, jobs });
 
   const webDistDir = config.WEB_DIST_DIR;
   if (webDistDir !== undefined) {

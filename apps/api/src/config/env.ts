@@ -14,6 +14,12 @@ const BaseSchema = z.object({
   DATABASE_POOL_MAX: z.coerce.number().int().min(1).max(100).default(10),
   /** Origin users load the app from, e.g. https://learning.example.com. Used for links and CSRF. */
   PUBLIC_ORIGIN: z.url({ protocol: /^https?$/ }).transform((value) => new URL(value).origin),
+  /** S3-compatible private storage: DigitalOcean Spaces hosted, an emulator locally (ADR 0005). */
+  STORAGE_ENDPOINT: z.url({ protocol: /^https?$/ }).transform((value) => new URL(value).origin),
+  STORAGE_REGION: z.string().min(1).default('us-east-1'),
+  STORAGE_BUCKET: z.string().regex(/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/),
+  STORAGE_ACCESS_KEY_ID: z.string().min(1),
+  STORAGE_SECRET_ACCESS_KEY: z.string().min(1),
 });
 
 const ApiSchema = BaseSchema.extend({
@@ -49,11 +55,16 @@ export function isLoopbackHost(host: string): boolean {
  * Production must be served over HTTPS so cookies can be Secure. Plain HTTP is allowed
  * only on a loopback address, which no other machine can reach (local E2E runs).
  */
-const httpsInProduction = (c: { NODE_ENV: string; PUBLIC_ORIGIN: string }) =>
+const secureOrigin = (origin: string) =>
+  origin.startsWith('https://') || isLoopbackHost(new URL(origin).hostname);
+const httpsInProduction = (c: {
+  NODE_ENV: string;
+  PUBLIC_ORIGIN: string;
+  STORAGE_ENDPOINT: string;
+}) =>
   c.NODE_ENV !== 'production' ||
-  c.PUBLIC_ORIGIN.startsWith('https://') ||
-  isLoopbackHost(new URL(c.PUBLIC_ORIGIN).hostname);
-const httpsMessage = { message: 'must use https in production', path: ['PUBLIC_ORIGIN'] };
+  (secureOrigin(c.PUBLIC_ORIGIN) && secureOrigin(c.STORAGE_ENDPOINT));
+const httpsMessage = { message: 'PUBLIC_ORIGIN and STORAGE_ENDPOINT must use https in production' };
 
 export type AppConfig = z.infer<typeof ApiSchema>;
 export type WorkerConfig = z.infer<typeof WorkerSchema>;

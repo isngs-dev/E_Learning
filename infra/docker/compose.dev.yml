@@ -24,5 +24,18 @@ services:
     ports:
       - '127.0.0.1:${SMTP_PORT:-1025}:1025'
       - '127.0.0.1:${MAILPIT_UI_PORT:-8025}:8025'
+  # S3-compatible stand-in for DigitalOcean Spaces (ADR 0005). Create the bucket with
+  # `npm run storage:setup -w @elearning/api`.
+  storage:
+    image: chrislusf/seaweedfs:4.56
+    command: ['server', '-dir=/data', '-s3', '-s3.port=8333', '-master.telemetry=false']
+    environment:
+      AWS_ACCESS_KEY_ID: ${STORAGE_ACCESS_KEY_ID:?set in .env}
+      AWS_SECRET_ACCESS_KEY: ${STORAGE_SECRET_ACCESS_KEY:?set in .env}
+    ports:
+      - '127.0.0.1:${STORAGE_PORT:-58333}:8333'
+    volumes:
+      - storagedata:/data
 volumes:
   pgdata:
+  storagedata:

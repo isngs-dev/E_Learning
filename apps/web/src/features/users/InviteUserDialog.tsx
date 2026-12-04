@@ -9,7 +9,7 @@ import { TextField } from '../../design-system/components/TextField.tsx';
 import { ApiError, formValues } from '../../lib/api-client.ts';
 import { inviteUser } from './api.ts';
 import { ROLE_LABELS } from './labels.ts';
-import styles from './UsersPage.module.css';
+import styles from '../../design-system/components/ListPage.module.css';
 import { cx } from '../../design-system/cx.ts';
 
 const ROLE_OPTIONS = RoleSchema.options.map((role) => ({ id: role, label: ROLE_LABELS[role] }));

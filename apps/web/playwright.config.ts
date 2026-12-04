@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { defineConfig, devices } from '@playwright/test';
+import { e2eStorageEnv } from './e2e/support.ts';
 
 const rootEnv = fileURLToPath(new URL('../../.env', import.meta.url));
 if (existsSync(rootEnv)) process.loadEnvFile(rootEnv);
@@ -19,6 +20,7 @@ const serverEnv = {
   LOG_LEVEL: 'warn',
   PUBLIC_ORIGIN: baseURL,
   DATABASE_URL: required('TEST_DATABASE_URL'),
+  ...e2eStorageEnv(),
 };
 
 /**

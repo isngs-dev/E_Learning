@@ -10,7 +10,10 @@ import type { FastifyInstance } from 'fastify';
 const REACT_ARIA_PRESSABLE_STYLE_HASH = "'sha256-38RhXrc7EdReTKsOm23ZPOCUgniTUUcjky8QOOrQx6o='";
 
 /** Security headers, including a strict Content Security Policy (Security.md §4). */
-export async function registerSecurityHeaders(app: FastifyInstance): Promise<void> {
+export async function registerSecurityHeaders(
+  app: FastifyInstance,
+  { storageOrigin }: { storageOrigin: string },
+): Promise<void> {
   await app.register(helmet, {
     contentSecurityPolicy: {
       useDefaults: false,
@@ -20,7 +23,9 @@ export async function registerSecurityHeaders(app: FastifyInstance): Promise<voi
         styleSrc: ["'self'", REACT_ARIA_PRESSABLE_STYLE_HASH],
         imgSrc: ["'self'", 'data:'],
         fontSrc: ["'self'"],
-        connectSrc: ["'self'"],
+        // Browsers upload straight to private storage and play video from presigned links.
+        connectSrc: ["'self'", storageOrigin],
+        mediaSrc: ["'self'", storageOrigin],
         objectSrc: ["'none'"],
         baseUri: ["'self'"],
         formAction: ["'self'"],

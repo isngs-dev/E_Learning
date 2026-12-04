@@ -56,7 +56,7 @@ Prerequisites: Node.js 24 (see `.nvmrc`), Docker Desktop running.
 ```powershell
 npm ci
 Copy-Item .env.example .env   # then replace every change-me value
-npm run services:up           # PostgreSQL 18 on 127.0.0.1:55432, Mailpit on 127.0.0.1:1025 / :8025
+npm run services:up           # PostgreSQL 18 on 127.0.0.1:55432, Mailpit on :1025 / :8025, SeaweedFS (S3) on :58333
 npm run db:migrate
 npm run dev                   # API on :3000, job worker, web app on http://127.0.0.1:5173
 ```
@@ -67,6 +67,7 @@ Port 55432 is used so the project does not clash with a locally installed Postgr
 
 ```powershell
 npm run admin:create -w @elearning/api -- --email you@example.com --name "Your Name"
+npm run storage:setup -w @elearning/api   # once: creates the local bucket and its upload CORS rule
 ```
 
 The worker emails a set-password link. Locally every email is caught by Mailpit: open http://127.0.0.1:8025. In hosted environments run `node apps/api/dist/cli/create-admin.js …` from a shell on the web service. The command refuses to run when an Admin already exists; further Admins are invited from the Users screen.
@@ -78,7 +79,7 @@ The worker emails a set-password link. Locally every email is caught by Mailpit:
 | `npm test` | Unit tests (no database) |
 | `npm run test:integration` | Integration tests against the isolated `elearning_test` database |
 | `npm run build` | Production build of contracts, API and web |
-| `npm run test:e2e` | Playwright + axe at desktop, tablet and mobile sizes, against the production build with the worker and Mailpit (run `npm run build` and `npm run services:up` first; first run: `npx playwright install chromium`). Resets the test database |
+| `npm run test:e2e` | Playwright + axe at desktop, tablet and mobile sizes, against the production build with the worker, Mailpit and the storage emulator (run `npm run build` and `npm run services:up` first; first run: `npx playwright install chromium`). Resets the test database |
 | `npm run check:contrast` | WCAG 2.2 AA contrast check of the design tokens |
 | `npm run services:down` | Stop local services |
 

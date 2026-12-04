@@ -73,16 +73,19 @@ test.describe('user administration', () => {
     await learner.getByLabel('Email address').fill(email);
     await learner.getByLabel('Password', { exact: true }).fill(password);
     await learner.getByRole('button', { name: 'Sign in' }).click();
-    await expect(learner).toHaveURL(/\/learner\/account$/);
-    await expect(learner.getByText(email, { exact: true })).toBeVisible();
+    await expect(learner).toHaveURL(/\/learner\/courses$/);
+    await expect(learner.getByRole('heading', { level: 1, name: 'My courses' })).toBeVisible();
+    await expect(learner.getByText('No courses yet')).toBeVisible();
     const nav = learner.getByRole('navigation', { name: 'Main' });
-    await expect(nav.getByRole('link')).toHaveText(['Account']);
+    await expect(nav.getByRole('link')).toHaveText(['My courses', 'Account']);
+    await nav.getByRole('link', { name: 'Account' }).click();
+    await expect(learner.getByText(email, { exact: true })).toBeVisible();
     await expectNoAccessibilityViolations(learner);
     await expectNoHorizontalScroll(learner);
 
     // Admin screens and APIs are refused.
     await learner.goto('/admin/users');
-    await expect(learner).toHaveURL(/\/learner\/account$/);
+    await expect(learner).toHaveURL(/\/learner\/courses$/);
     expect((await learner.request.get('/api/v1/admin/users')).status()).toBe(403);
 
     await learner.getByRole('button', { name: 'Sign out' }).click();

@@ -21,7 +21,7 @@ import { useCurrentUser } from '../auth/current-user.ts';
 import { runUserAction, USERS_KEY, usersQuery, type UserAction } from './api.ts';
 import { InviteUserDialog } from './InviteUserDialog.tsx';
 import { ROLE_LABELS, STATUS_LABELS } from './labels.ts';
-import styles from './UsersPage.module.css';
+import styles from '../../design-system/components/ListPage.module.css';
 
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
 const ROLE_FILTERS = [

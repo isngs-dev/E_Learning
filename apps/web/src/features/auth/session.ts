@@ -20,7 +20,7 @@ export const sessionQuery = queryOptions({
 });
 
 export function homeFor(role: Role): string {
-  return role === 'ADMIN' ? '/admin/users' : '/learner/account';
+  return role === 'ADMIN' ? '/admin/courses' : '/learner/courses';
 }
 
 /** Accepts only same-site relative paths, so `?next=` cannot redirect off-site. */

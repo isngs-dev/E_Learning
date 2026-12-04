@@ -5,6 +5,10 @@ const valid = {
   DATABASE_URL: 'postgres://user:pass@localhost:5432/db',
   PUBLIC_ORIGIN: 'http://localhost:5173/some/path',
   AUTH_SECRET: 'x'.repeat(32),
+  STORAGE_ENDPOINT: 'http://127.0.0.1:9',
+  STORAGE_BUCKET: 'unit-test',
+  STORAGE_ACCESS_KEY_ID: 'unit',
+  STORAGE_SECRET_ACCESS_KEY: 'unit',
 };
 
 describe('loadConfig', () => {
@@ -29,6 +33,17 @@ describe('loadConfig', () => {
 
   it('normalises the public origin', () => {
     expect(loadConfig(valid).PUBLIC_ORIGIN).toBe('http://localhost:5173');
+  });
+
+  it('requires https for storage in production, except on loopback', () => {
+    const prod = { ...valid, NODE_ENV: 'production' };
+    expect(() => loadConfig({ ...prod, STORAGE_ENDPOINT: 'http://fra1.example.com' })).toThrow(
+      /STORAGE_ENDPOINT/,
+    );
+    expect(
+      loadConfig({ ...prod, STORAGE_ENDPOINT: 'https://fra1.example.com/x' }).STORAGE_ENDPOINT,
+    ).toBe('https://fra1.example.com');
+    expect(loadConfig(prod).STORAGE_ENDPOINT).toBe('http://127.0.0.1:9');
   });
 
   it('requires https for the public origin in production', () => {

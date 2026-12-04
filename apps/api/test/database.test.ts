@@ -7,7 +7,7 @@ import { loadConfig } from '../src/config/env.ts';
 import { createDatabase } from '../src/db/client.ts';
 import { JOB_SCHEMA } from '../src/db/migrate.ts';
 import type { JobQueue } from '../src/jobs/queue.ts';
-import { testEnv } from './env.ts';
+import { testEnv, testStorageEnv } from './env.ts';
 
 const silentLogger = { error: () => undefined };
 const noJobs: JobQueue = { send: () => Promise.resolve(), stop: () => Promise.resolve() };
@@ -62,6 +62,7 @@ describe('readiness against a real database', () => {
     NODE_ENV: 'test',
     PUBLIC_ORIGIN: 'http://localhost:3100',
     AUTH_SECRET: randomBytes(32).toString('base64url'),
+    ...testStorageEnv,
   });
 
   it('returns 200 when the database is reachable', async () => {

@@ -8,6 +8,7 @@ import {
   ADMIN_CREDENTIALS,
   ADMIN_STATE,
   BASE_URL,
+  e2eStorageEnv,
   MAILPIT_HEADERS,
   MAILPIT_URL,
   ORIGIN_HEADER,
@@ -29,6 +30,13 @@ setup('reset data and bootstrap the first Admin', async () => {
     'truncate users, sessions, accounts, password_tokens, verifications, rate_limits, audit_events cascade',
   );
   await owner.end();
+
+  // The E2E bucket, with uploads allowed from the E2E origin (same CLI as for Spaces).
+  execFileSync(process.execPath, ['apps/api/dist/cli/storage-setup.js'], {
+    cwd: repoRoot,
+    env: { ...process.env, ...e2eStorageEnv(), PUBLIC_ORIGIN: BASE_URL },
+    stdio: 'inherit',
+  });
 
   const api = await request.newContext({ baseURL: BASE_URL, extraHTTPHeaders: ORIGIN_HEADER });
   await api.delete(`${MAILPIT_URL}/api/v1/messages`, { headers: MAILPIT_HEADERS });

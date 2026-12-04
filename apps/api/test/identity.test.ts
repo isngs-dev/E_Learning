@@ -19,7 +19,7 @@ import { RATE_LIMITS } from '../src/modules/identity/routes.ts';
 import { sendPasswordLink } from '../src/modules/identity/jobs.ts';
 import { hashPassword } from '../src/modules/identity/password-hashing.ts';
 import { generateToken, hashToken } from '../src/modules/identity/tokens.ts';
-import { testEnv } from './env.ts';
+import { testEnv, testStorageEnv } from './env.ts';
 
 const ORIGIN = 'http://localhost:3100';
 /** Generated per run so no credential-like literal is committed. */
@@ -54,6 +54,7 @@ async function makeApp(publicOrigin = ORIGIN) {
     NODE_ENV: 'test',
     PUBLIC_ORIGIN: publicOrigin,
     AUTH_SECRET: randomBytes(32).toString('base64url'),
+    ...testStorageEnv,
   });
   const app = await buildApp({
     config,
@@ -449,7 +450,8 @@ describe('account (S1.7)', () => {
 });
 
 describe('server-side authorisation (S1.5)', () => {
-  async function adminRoutes(): Promise<{ method: 'GET' | 'POST'; url: string }[]> {
+  type Method = 'GET' | 'POST' | 'PUT' | 'DELETE';
+  async function adminRoutes(): Promise<{ method: Method; url: string }[]> {
     const doc = (await get('/api/docs/openapi.json')).json<{
       paths: Record<string, Record<string, unknown>>;
     }>();
@@ -457,7 +459,7 @@ describe('server-side authorisation (S1.5)', () => {
       .filter(([path]) => path.startsWith('/api/v1/admin/'))
       .flatMap(([path, methods]) =>
         Object.keys(methods).map((method) => ({
-          method: method.toUpperCase() as 'GET' | 'POST',
+          method: method.toUpperCase() as Method,
           url: path.replace('{id}', randomUUID()),
         })),
       );
@@ -467,13 +469,19 @@ describe('server-side authorisation (S1.5)', () => {
     const learner = await createUser('LEARNER');
     const cookie = await signIn(learner.email);
     const routes = await adminRoutes();
-    expect(routes.length).toBeGreaterThanOrEqual(5);
+    expect(routes.length).toBeGreaterThanOrEqual(25);
     for (const route of routes) {
       const label = `${route.method} ${route.url}`;
       const call = (sessionCookie?: string) =>
-        route.method === 'POST'
-          ? post(route.url, {}, sessionCookie)
-          : get(route.url, sessionCookie);
+        app.inject({
+          method: route.method,
+          url: route.url,
+          ...(route.method === 'GET' ? {} : { payload: {} }),
+          headers: {
+            origin: ORIGIN,
+            ...(sessionCookie === undefined ? {} : { cookie: sessionCookie }),
+          },
+        });
       expect((await call()).statusCode, label).toBe(401);
       expect((await call(cookie)).statusCode, label).toBe(403);
     }

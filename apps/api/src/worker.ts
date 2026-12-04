@@ -3,9 +3,11 @@ import { pino } from 'pino';
 import { loadWorkerConfig } from './config/env.ts';
 import { createDatabase } from './db/client.ts';
 import { JOB_SCHEMA } from './db/migrate.ts';
-import { QUEUES, type SendPasswordLinkJob } from './jobs/queues.ts';
+import { QUEUES, type SendPasswordLinkJob, type VerifyUploadJob } from './jobs/queues.ts';
 import { loggerOptions } from './lib/logger.ts';
 import { createMailer } from './lib/mailer.ts';
+import { createStorage } from './lib/storage.ts';
+import { purgeAbandonedUploads, verifyUpload } from './modules/courses/uploads.ts';
 import { purgeExpired, sendPasswordLink } from './modules/identity/jobs.ts';
 
 /**
@@ -21,6 +23,7 @@ const database = createDatabase({
   logger,
 });
 const mailer = createMailer(config);
+const storage = createStorage(config);
 
 const boss = new PgBoss({
   connectionString: config.DATABASE_URL,
@@ -54,6 +57,12 @@ try {
   });
   await boss.work(QUEUES.purgeExpired, () => purgeExpired(deps));
   await boss.schedule(QUEUES.purgeExpired, '17 * * * *');
+  const uploadDeps = { database, storage, logger };
+  await boss.work<VerifyUploadJob>(QUEUES.verifyUpload, async ([job]) => {
+    if (job) await verifyUpload(uploadDeps, job.data);
+  });
+  await boss.work(QUEUES.purgeUploads, () => purgeAbandonedUploads(uploadDeps));
+  await boss.schedule(QUEUES.purgeUploads, '41 * * * *');
   logger.info('worker started');
 } catch (err) {
   logger.fatal({ err }, 'worker failed to start');

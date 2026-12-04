@@ -44,7 +44,20 @@ export const router = createBrowserRouter([
         path: 'admin',
         lazy: async () => ({ Component: (await import('./AdminShell.tsx')).AdminShell }),
         children: [
-          { index: true, element: <Navigate to="users" replace /> },
+          { index: true, element: <Navigate to="courses" replace /> },
+          {
+            path: 'courses',
+            lazy: async () => ({
+              Component: (await import('../features/courses/CoursesPage.tsx')).CoursesPage,
+            }),
+          },
+          {
+            path: 'courses/:courseId',
+            lazy: async () => ({
+              Component: (await import('../features/courses/CourseEditorPage.tsx'))
+                .CourseEditorPage,
+            }),
+          },
           {
             path: 'users',
             lazy: async () => ({
@@ -71,7 +84,20 @@ export const router = createBrowserRouter([
         path: 'learner',
         lazy: async () => ({ Component: (await import('./LearnerShell.tsx')).LearnerShell }),
         children: [
-          { index: true, element: <Navigate to="account" replace /> },
+          { index: true, element: <Navigate to="courses" replace /> },
+          {
+            path: 'courses',
+            lazy: async () => ({
+              Component: (await import('../features/learning/MyCoursesPage.tsx')).MyCoursesPage,
+            }),
+          },
+          {
+            path: 'courses/:courseId',
+            lazy: async () => ({
+              Component: (await import('../features/learning/LearnerCoursePage.tsx'))
+                .LearnerCoursePage,
+            }),
+          },
           {
             path: 'account',
             lazy: async () => ({

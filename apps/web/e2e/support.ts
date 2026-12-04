@@ -13,6 +13,21 @@ export const ORIGIN_HEADER = { origin: BASE_URL };
 /** Mailpit refuses API calls that carry another site's Origin header. */
 export const MAILPIT_HEADERS = { origin: MAILPIT_URL };
 
+/** E2E uses its own bucket on the local storage emulator (read after .env is loaded). */
+export function e2eStorageEnv() {
+  const env = (name: string) => {
+    const value = process.env[name];
+    if (value === undefined || value === '') throw new Error(`${name} must be set for E2E tests`);
+    return value;
+  };
+  return {
+    STORAGE_ENDPOINT: env('STORAGE_ENDPOINT'),
+    STORAGE_BUCKET: 'elearning-e2e',
+    STORAGE_ACCESS_KEY_ID: env('STORAGE_ACCESS_KEY_ID'),
+    STORAGE_SECRET_ACCESS_KEY: env('STORAGE_SECRET_ACCESS_KEY'),
+  };
+}
+
 /** A password that satisfies the policy, unique per call. */
 export function strongPassword(): string {
   return `E2e-${randomBytes(12).toString('base64url')}`;

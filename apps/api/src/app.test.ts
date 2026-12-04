@@ -26,6 +26,10 @@ function config(overrides: Record<string, string> = {}): AppConfig {
     NODE_ENV: 'test',
     PUBLIC_ORIGIN: 'https://learn.example.test',
     AUTH_SECRET: 'unit-test-secret-unit-test-secret',
+    STORAGE_ENDPOINT: 'http://127.0.0.1:9',
+    STORAGE_BUCKET: 'unit-test',
+    STORAGE_ACCESS_KEY_ID: 'unit',
+    STORAGE_SECRET_ACCESS_KEY: 'unit',
     ...overrides,
   });
 }

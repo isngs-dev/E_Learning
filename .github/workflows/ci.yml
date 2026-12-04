@@ -44,6 +44,10 @@ jobs:
       SMTP_HOST: 127.0.0.1
       SMTP_PORT: '1025'
       MAILPIT_URL: http://127.0.0.1:8025
+      # Throwaway credentials for the ephemeral storage emulator (ADR 0005).
+      STORAGE_ENDPOINT: http://127.0.0.1:58333
+      STORAGE_ACCESS_KEY_ID: ci-only-storage-key
+      STORAGE_SECRET_ACCESS_KEY: ci-only-storage-secret
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -54,6 +58,18 @@ jobs:
         run: npm ci --ignore-scripts
       - name: Create database roles
         run: sh infra/docker/postgres-init/01-roles-and-databases.sh
+      # Service containers cannot take a command, so the emulator is started here.
+      - name: Start storage emulator
+        run: |
+          docker run -d --name storage -p 127.0.0.1:58333:8333 \
+            -e AWS_ACCESS_KEY_ID="$STORAGE_ACCESS_KEY_ID" \
+            -e AWS_SECRET_ACCESS_KEY="$STORAGE_SECRET_ACCESS_KEY" \
+            chrislusf/seaweedfs:4.56 server -dir=/data -s3 -s3.port=8333 -master.telemetry=false
+          for i in $(seq 1 60); do
+            [ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:58333/)" != "000" ] && exit 0
+            sleep 1
+          done
+          docker logs storage; exit 1
       - run: npm run format:check
       - run: npm run typecheck
       - run: npm run lint

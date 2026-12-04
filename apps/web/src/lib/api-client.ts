@@ -78,6 +78,23 @@ export async function getJson<T extends z.ZodType>(
   return parseBody(response, schema);
 }
 
+type Method = 'POST' | 'PUT' | 'DELETE';
+
+async function sendJson(
+  method: Method,
+  path: string,
+  body: unknown,
+  schema?: z.ZodType,
+): Promise<unknown> {
+  const response = await request(path, {
+    method,
+    headers: { accept: 'application/json', 'content-type': 'application/json' },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+  if (!response.ok) throw await errorFrom(response);
+  return schema === undefined ? undefined : parseBody(response, schema);
+}
+
 /** Same-origin JSON POST. Returns the validated body, or undefined when no schema is given. */
 export async function postJson<T extends z.ZodType>(
   path: string,
@@ -90,13 +107,21 @@ export async function postJson(
   body: unknown = {},
   schema?: z.ZodType,
 ): Promise<unknown> {
-  const response = await request(path, {
-    method: 'POST',
-    headers: { accept: 'application/json', 'content-type': 'application/json' },
-    body: JSON.stringify(body),
-  });
-  if (!response.ok) throw await errorFrom(response);
-  return schema === undefined ? undefined : parseBody(response, schema);
+  return sendJson('POST', path, body, schema);
+}
+
+/** Same-origin JSON PUT with a validated response body. */
+export async function putJson<T extends z.ZodType>(
+  path: string,
+  body: unknown,
+  schema: T,
+): Promise<z.infer<T>> {
+  return sendJson('PUT', path, body, schema) as Promise<z.infer<T>>;
+}
+
+/** Same-origin DELETE without a response body. */
+export async function deleteJson(path: string): Promise<void> {
+  await sendJson('DELETE', path, undefined);
 }
 
 /** Reads a form's fields as strings. */

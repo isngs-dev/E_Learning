@@ -67,7 +67,7 @@ test.describe('sign in', () => {
     await page.keyboard.press('Tab');
     await page.keyboard.type(password);
     await page.keyboard.press('Enter');
-    await expect(page.getByRole('heading', { level: 1, name: 'Users' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Courses' })).toBeVisible();
   });
 });
 
@@ -107,7 +107,7 @@ test.describe('password recovery', () => {
     await visitor.getByLabel('Email address').fill(learner.email);
     await visitor.getByLabel('Password', { exact: true }).fill(newPassword);
     await visitor.getByRole('button', { name: 'Sign in' }).click();
-    await expect(visitor).toHaveURL(/\/learner\/account$/);
+    await expect(visitor).toHaveURL(/\/learner\/courses$/);
     await context.close();
   });
 

@@ -4,14 +4,22 @@ import type { Queue } from 'pg-boss';
 export const QUEUES = {
   sendPasswordLink: 'identity.send-password-link',
   purgeExpired: 'maintenance.purge-expired',
+  verifyUpload: 'courses.verify-upload',
+  purgeUploads: 'courses.purge-abandoned-uploads',
 } as const;
 
 export const QUEUE_OPTIONS: Record<(typeof QUEUES)[keyof typeof QUEUES], Omit<Queue, 'name'>> = {
   [QUEUES.sendPasswordLink]: { retryLimit: 5, retryDelay: 30, retryBackoff: true },
   [QUEUES.purgeExpired]: { retryLimit: 2, retryDelay: 60 },
+  [QUEUES.verifyUpload]: { retryLimit: 5, retryDelay: 30, retryBackoff: true },
+  [QUEUES.purgeUploads]: { retryLimit: 2, retryDelay: 60 },
 };
 
 export interface SendPasswordLinkJob {
   userId: string;
   purpose: 'INVITATION' | 'PASSWORD_RESET';
+}
+
+export interface VerifyUploadJob {
+  fileId: string;
 }
