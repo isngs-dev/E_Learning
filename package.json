@@ -1,0 +1,38 @@
+{
+  "name": "elearning-platform",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/contracts",
+    "apps/api",
+    "apps/web"
+  ],
+  "engines": {
+    "node": ">=24 <25"
+  },
+  "scripts": {
+    "dev": "node infra/scripts/dev.mjs",
+    "services:up": "docker compose -f infra/docker/compose.dev.yml --env-file .env up -d --wait",
+    "services:down": "docker compose -f infra/docker/compose.dev.yml --env-file .env down",
+    "db:migrate": "npm run db:migrate -w @elearning/api",
+    "lint": "eslint . --max-warnings 0",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "typecheck": "npm run build -w @elearning/contracts && tsc -p tsconfig.json && npm run typecheck --workspaces --if-present",
+    "test": "vitest run --project unit",
+    "test:integration": "vitest run --project integration",
+    "build": "npm run build --workspaces --if-present",
+    "test:e2e": "npm run test:e2e -w @elearning/web",
+    "check:contrast": "node infra/scripts/check-contrast.mjs"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@types/node": "24.19.4",
+    "eslint": "10.16.0",
+    "globals": "17.15.0",
+    "prettier": "3.10.2",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.74.0",
+    "vitest": "5.1.2"
+  }
+}

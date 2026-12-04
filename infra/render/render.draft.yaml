@@ -1,0 +1,70 @@
+# DRAFT Render Blueprint — NOT APPLIED. Kept outside the repository root on purpose so
+# Render cannot pick it up. Before use:
+#   1. Decide the region (D-28) — it cannot be changed after creation.
+#   2. Decide plans (D-29) and confirm plan names against current Render documentation.
+#   3. Validate the file with Render's Blueprint validation, then move it to /render.yaml.
+#   4. Create a separate runtime database role (runbook) and set DATABASE_RUNTIME_ROLE.
+# Staging is a second copy of this file with "-staging" names, its own database,
+# Spaces bucket, SendGrid key and environment group.
+
+envVarGroups:
+  - name: elearning-production
+    envVars:
+      - key: LOG_LEVEL
+        value: info
+      # Secrets added in the Render dashboard, never committed:
+      # DATABASE_RUNTIME_ROLE (once the runtime role exists)
+      # SendGrid and Spaces credentials (added by Sprints 1 and 2)
+
+services:
+  - type: web
+    name: elearning-web
+    runtime: docker
+    dockerfilePath: ./infra/docker/Dockerfile
+    dockerContext: .
+    region: frankfurt # PLACEHOLDER — pending D-28
+    plan: standard # PLACEHOLDER — pending D-29
+    numInstances: 1 # raise only after load testing (Sprint 9)
+    healthCheckPath: /health/ready
+    preDeployCommand: node apps/api/dist/db/migrate.js
+    autoDeploy: false
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: TRUST_PROXY
+        value: 'true'
+      - key: DATABASE_URL
+        fromDatabase:
+          name: elearning-db
+          property: connectionString
+      - key: DATABASE_MIGRATOR_URL
+        fromDatabase:
+          name: elearning-db
+          property: connectionString
+      - fromGroup: elearning-production
+
+  - type: worker
+    name: elearning-worker
+    runtime: docker
+    dockerfilePath: ./infra/docker/Dockerfile
+    dockerContext: .
+    dockerCommand: node apps/api/dist/worker.js
+    region: frankfurt # PLACEHOLDER — must match the web service and database
+    plan: starter # PLACEHOLDER — pending D-29
+    autoDeploy: false
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: elearning-db
+          property: connectionString
+      - fromGroup: elearning-production
+
+databases:
+  - name: elearning-db
+    databaseName: elearning
+    postgresMajorVersion: '18'
+    region: frankfurt # PLACEHOLDER — pending D-28
+    plan: basic-1gb # PLACEHOLDER — paid plan required for point-in-time recovery
+    ipAllowList: [] # no access from outside Render's private network

@@ -1,0 +1,150 @@
+# Data Model (Proposed — Sprint 0)
+
+Status: **PROPOSED**, pending approval. Tables are created incrementally by the sprint that first needs them, each through a reviewed SQL migration.
+
+## 1. Conventions
+
+- PostgreSQL 18. Table names `snake_case`, plural. Columns `snake_case`.
+- Primary keys: `uuid` generated with PostgreSQL 18 `uuidv7()` (time-ordered, index-friendly, not guessable as sequential integers).
+- Every table: `created_at timestamptz not null default now()`; mutable tables also `updated_at`.
+- Status columns use PostgreSQL enums or `text` + `CHECK` constraint (chosen per table in migration review).
+- **No hard deletes** of learner, attempt, result, certificate or audit data. Lifecycle is expressed with `status` (e.g. `ACTIVE` / `DEACTIVATED`). See D-21.
+- Marks are stored as `numeric(8,2)`; percentages as `numeric(5,2)`. Never floating point. Rounding rules live in the scoring module (`docs/SCORING.md`, Sprint 6).
+- Published assessment content is **immutable**: edits create a new version row. Attempts reference the exact version they were taken against.
+- Single organisation per deployment (D-08): no tenant column.
+
+## 2. Entity relationship overview
+
+```mermaid
+erDiagram
+  users ||--o{ sessions : has
+  users ||--o{ accounts : "credential (password hash)"
+  users ||--o{ enrolments : "learner"
+  users ||--o{ audit_events : "actor"
+
+  batches ||--o{ enrolments : groups
+
+  courses ||--o{ modules : contains
+  modules ||--o{ topics : contains
+  courses ||--o{ learning_objectives : defines
+  courses ||--o{ learning_resources : has
+  modules |o--o{ learning_resources : "placed in"
+  topics  |o--o{ learning_resources : "placed in"
+  learning_resources }o--|| file_objects : stores
+
+  courses ||--o{ enrolments : has
+  enrolments ||--o{ activity_completions : records
+
+  courses ||--o{ assessments : has
+  modules |o--o{ assessments : "module stage"
+  assessments ||--o{ assessment_versions : versions
+  assessment_versions ||--o{ assessment_items : contains
+  questions ||--o{ question_versions : versions
+  question_versions ||--o{ assessment_items : "used in"
+  question_versions }o--o{ learning_objectives : "maps to"
+  assessments ||--o{ assessment_pairings : "pre/post"
+
+  assessment_versions ||--o{ attempts : "taken against"
+  enrolments ||--o{ attempts : has
+  attempts ||--o{ responses : contains
+  responses ||--o{ response_grades : "graded (append-only)"
+  attempts ||--o| attempt_results : produces
+  attempt_results ||--o{ attempt_objective_results : "per objective"
+
+  courses ||--o{ benchmarks : configures
+  benchmarks ||--o{ benchmark_evaluations : evaluated
+  enrolments ||--o{ benchmark_evaluations : for
+
+  attempts ||--o{ ai_analyses : "analysed by"
+  ai_analyses ||--o{ ai_insights : yields
+
+  certificate_templates ||--o{ course_certificate_settings : used
+  courses ||--o| course_certificate_settings : has
+  enrolments ||--o| certificates : earns
+  certificates }o--|| file_objects : "PDF"
+```
+
+## 3. Tables by module
+
+### Identity and audit (Sprint 1)
+
+| Table               | Key columns                                                                                                                            | Notes                                                                                                                        |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `users`             | `email` (citext, unique), `name`, `role` (`ADMIN`\|`LEARNER`), `status` (`ACTIVE`\|`DEACTIVATED`), `email_verified`, `last_sign_in_at` | Shared with Better Auth's user model (extended fields). Additional learner attributes pending D-10                           |
+| `sessions`          | `user_id`, `token_hash`, `expires_at`, `ip_address`, `user_agent`                                                                      | Better Auth managed. Revoked on logout, password reset, role/status change                                                   |
+| `accounts`          | `user_id`, `provider_id`, `password` (argon2id hash)                                                                                   | Better Auth managed; leaves room for SSO providers (D-16)                                                                    |
+| `verifications`     | `identifier`, `value_hash`, `expires_at`                                                                                               | Password-reset / invitation tokens, single use                                                                               |
+| `audit_events`      | `actor_user_id`, `action`, `entity_type`, `entity_id`, `metadata` (jsonb, sanitised), `request_id`, `ip_address`, `occurred_at`        | Append-only: application DB role has `INSERT, SELECT` only. Index `(entity_type, entity_id)`, `(actor_user_id, occurred_at)` |
+| `platform_settings` | `key` (pk), `value` (jsonb, schema-validated), `updated_by`                                                                            | Holds configurable policies pending decisions (D-02..D-05, D-19 budget)                                                      |
+
+### Curriculum and content (Sprint 2)
+
+| Table                 | Key columns                                                                                                                                                                                                   | Notes                                                                       |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| `courses`             | `code` (unique), `title`, `summary`, `description` (sanitised Markdown), `status` (`DRAFT`\|`PUBLISHED`\|`DEACTIVATED`), `published_at`, `created_by`                                                         | Publish validates a coherent journey (Architecture §7)                      |
+| `modules`             | `course_id`, `title`, `description`, `position`                                                                                                                                                               | `unique (course_id, position) deferrable` for reordering in one transaction |
+| `topics`              | `module_id`, `title`, `description`, `position`                                                                                                                                                               | Same ordering rule                                                          |
+| `learning_objectives` | `course_id`, `code`, `title`, `module_id?`, `topic_id?`                                                                                                                                                       | The "subject area" used for strengths/weaknesses and pre/post equivalence   |
+| `file_objects`        | `storage_key` (opaque, unique), `original_filename` (display only), `declared_mime`, `detected_mime`, `size_bytes`, `sha256`, `status` (`QUARANTINED`\|`AVAILABLE`\|`REJECTED`), `scan_status`, `uploaded_by` | Never served unless `AVAILABLE`                                             |
+| `learning_resources`  | `course_id`, `module_id?`, `topic_id?`, `title`, `kind` (`VIDEO`\|`PDF`\|`DOCUMENT`\|`OTHER`), `file_object_id`, `position`, `is_required`, `status`                                                          | `is_required` feeds progress and certificate rules                          |
+
+### Learners and enrolment (Sprint 3)
+
+| Table                  | Key columns                                                                                                                         | Notes                                                                              |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| `batches`              | `code` (unique), `name`, `description`, `status`                                                                                    | Meaning pending D-09                                                               |
+| `enrolments`           | `course_id`, `learner_id`, `batch_id?`, `status` (`ACTIVE`\|`COMPLETED`\|`WITHDRAWN`), `enrolled_by`, `enrolled_at`, `completed_at` | `unique (course_id, learner_id)` prevents duplicates. Index `(learner_id, status)` |
+| `activity_completions` | `enrolment_id`, `resource_id`, `completed_at`, `source` (`LEARNER_MARKED`)                                                          | `unique (enrolment_id, resource_id)`. No time, duration or view counts stored      |
+
+### Assessments (Sprints 4–5)
+
+| Table                         | Key columns                                                                                                                                                                                                                  | Notes                                                                                                     |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `assessments`                 | `course_id`, `module_id?`, `stage` (`COURSE_PRE`\|`MODULE_PRE`\|`MODULE_POST`\|`COURSE_POST`), `title`, `status`, `current_version_id`                                                                                       | Partial unique index: one active assessment per (course, module, stage)                                   |
+| `assessment_versions`         | `assessment_id`, `version_no`, `status` (`DRAFT`\|`PUBLISHED`\|`SUPERSEDED`), `config` (jsonb: pass mark %, scoring rule version, attempt policy, time limit, release policy), `total_marks`, `published_at`, `published_by` | Immutable after publish (enforced in service + DB trigger)                                                |
+| `questions`                   | `course_id`, `status`, `created_by`                                                                                                                                                                                          | Question bank identity                                                                                    |
+| `question_versions`           | `question_id`, `version_no`, `type`, `stem`, `payload` (jsonb validated per type: options, answer key, rubric), `default_marks`                                                                                              | Immutable once used by a published assessment version                                                     |
+| `question_version_objectives` | `question_version_id`, `objective_id`                                                                                                                                                                                        | Many-to-many                                                                                              |
+| `assessment_items`            | `assessment_version_id`, `question_version_id`, `section_title?`, `position`, `marks`                                                                                                                                        | Snapshot of what the learner sees                                                                         |
+| `assessment_pairings`         | `pre_assessment_id`, `post_assessment_id`, `mode` (`SAME_QUESTIONS`\|`EQUIVALENT_OBJECTIVES`)                                                                                                                                | Drives pre/post comparison                                                                                |
+| `attempts`                    | `assessment_version_id`, `enrolment_id`, `learner_id`, `attempt_no`, `status` (`IN_PROGRESS`\|`SUBMITTED`\|`PENDING_REVIEW`\|`GRADED`\|`VOID`), `started_at`, `submitted_at`, `submission_key`                               | `unique (assessment_version_id, learner_id, attempt_no)`; `unique (submission_key)` for idempotent submit |
+| `responses`                   | `attempt_id`, `assessment_item_id`, `answer` (jsonb validated per type), `saved_at`                                                                                                                                          | `unique (attempt_id, assessment_item_id)`; frozen at submit                                               |
+| `response_grades`             | `response_id`, `method` (`AUTO`\|`MANUAL`), `awarded_marks`, `max_marks`, `grader_id?`, `rubric_scores`, `comment`, `rule_version`, `graded_at`, `superseded_by?`                                                            | Append-only grading provenance; regrades add a row                                                        |
+| `attempt_results`             | `attempt_id` (unique), `raw_marks`, `max_marks`, `percentage`, `passed`, `rule_version`, `calculated_at`, `released_at?`                                                                                                     | Authoritative result; only deterministic engine writes it                                                 |
+| `attempt_objective_results`   | `attempt_result_id`, `objective_id`, `marks`, `max_marks`, `percentage`                                                                                                                                                      | Basis for strengths/weaknesses                                                                            |
+
+### Performance (Sprint 6)
+
+| Table                   | Key columns                                                                                                                 | Notes                                                |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
+| `benchmarks`            | `course_id`, `module_id?`, `objective_id?`, `name`, `is_kra`, `metric`, `operator`, `threshold`, `status`, `supersedes_id?` | Edits after first evaluation create a new row (D-14) |
+| `benchmark_evaluations` | `benchmark_id`, `enrolment_id`, `value`, `achieved`, `rule_version`, `evaluated_at`, source result ids                      | Recomputed only by the engine, never by AI           |
+
+Pre/post deltas and improvement levels are **computed** by the performance module from `attempt_results`; a materialised snapshot table is added only if load testing shows it is needed.
+
+### AI (Sprint 7)
+
+| Table         | Key columns                                                                                                                                                                                                                                                                                                                                                                           | Notes                                                    |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
+| `ai_analyses` | `subject_type`, `subject_id`, `learner_id?`, `status` (`QUEUED`\|`RUNNING`\|`SUCCEEDED`\|`FAILED`\|`INVALID_OUTPUT`), `provider`, `model`, `prompt_version`, `input_hash`, `input_tokens`, `output_tokens`, `estimated_cost_micros`, `output` (jsonb, schema-validated), `error_code`, `visibility` (`ADMIN_ONLY`\|`PENDING_REVIEW`\|`LEARNER_VISIBLE`), `reviewed_by`, `reviewed_at` | Provenance + cost control                                |
+| `ai_insights` | `analysis_id`, `kind` (`STRENGTH`\|`WEAKNESS`\|`KNOWLEDGE_GAP`\|`RECOMMENDATION`), `objective_id?`, `topic_id?`, `text`, `priority`                                                                                                                                                                                                                                                   | Normalised for dashboard queries; rendered as plain text |
+
+### Certificates (Sprint 8)
+
+| Table                         | Key columns                                                                                                                                                                                                                                                                       | Notes                                                             |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| `certificate_templates`       | `name`, `version`, `layout` (jsonb), `background_file_id?`, `status`                                                                                                                                                                                                              |                                                                   |
+| `course_certificate_settings` | `course_id` (pk), `template_id`, `criteria` (jsonb, D-07), `enabled`                                                                                                                                                                                                              |                                                                   |
+| `certificates`                | `reference` (unique, random, non-sequential, e.g. `EL-7K3P-9QXM-2D4R`), `enrolment_id` (unique), `learner_id`, `course_id`, `learner_name_snapshot`, `course_title_snapshot`, `template_version`, `file_object_id`, `issued_at`, `status` (`ISSUED`\|`REVOKED`), `revoked_reason` | Issued inside the eligibility transaction; PDF rendered by worker |
+
+### Background jobs
+
+`pg-boss` creates and owns its own `pgboss` schema (queues for upload verification, AI analysis, certificate rendering, email).
+
+## 4. Integrity rules enforced in the database
+
+- Unique constraints listed above (duplicate enrolment, duplicate attempt number, idempotent submission, one certificate per enrolment).
+- Foreign keys `ON DELETE RESTRICT` for all learner-data relationships.
+- Trigger blocking `UPDATE` of `assessment_versions`, `question_versions`, `responses` once their parent is published/submitted.
+- `audit_events` and `response_grades` are insert-only for the application role.
+- Separate DB roles: `app_migrator` (DDL) and `app_runtime` (DML only).

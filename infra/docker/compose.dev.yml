@@ -1,0 +1,22 @@
+# Local development services only. Never used for staging or production.
+name: elearning-dev
+services:
+  postgres:
+    image: postgres:18.7-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_SUPERUSER_PASSWORD:?set in .env}
+      APP_MIGRATOR_PASSWORD: ${APP_MIGRATOR_PASSWORD:?set in .env}
+      APP_RUNTIME_PASSWORD: ${APP_RUNTIME_PASSWORD:?set in .env}
+    ports:
+      - '127.0.0.1:${POSTGRES_PORT:-55432}:5432'
+    volumes:
+      - pgdata:/var/lib/postgresql
+      - ./postgres-init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U postgres -d elearning_dev']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+volumes:
+  pgdata:
