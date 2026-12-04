@@ -52,7 +52,7 @@ export interface CourseRouteOptions {
 
 const NoContent = z.undefined();
 
-function actorOf(request: FastifyRequest): Actor {
+export function actorOf(request: FastifyRequest): Actor {
   return { ...auditContext(request), actorUserId: requireAuth(request).user.id };
 }
 

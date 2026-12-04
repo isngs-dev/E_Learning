@@ -88,8 +88,13 @@ async function sendJson(
 ): Promise<unknown> {
   const response = await request(path, {
     method,
-    headers: { accept: 'application/json', 'content-type': 'application/json' },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    // No content type without a body: Fastify rejects an empty JSON body.
+    ...(body === undefined
+      ? { headers: { accept: 'application/json' } }
+      : {
+          headers: { accept: 'application/json', 'content-type': 'application/json' },
+          body: JSON.stringify(body),
+        }),
   });
   if (!response.ok) throw await errorFrom(response);
   return schema === undefined ? undefined : parseBody(response, schema);
@@ -122,6 +127,14 @@ export async function putJson<T extends z.ZodType>(
 /** Same-origin DELETE without a response body. */
 export async function deleteJson(path: string): Promise<void> {
   await sendJson('DELETE', path, undefined);
+}
+
+/** Same-origin DELETE with a validated response body. */
+export async function deleteJsonAs<T extends z.ZodType>(
+  path: string,
+  schema: T,
+): Promise<z.infer<T>> {
+  return sendJson('DELETE', path, undefined, schema) as Promise<z.infer<T>>;
 }
 
 /** Reads a form's fields as strings. */

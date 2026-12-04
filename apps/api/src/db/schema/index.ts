@@ -2,3 +2,4 @@
 // see docs/DATA_MODEL.md for the approved model.
 export * from './identity.ts';
 export * from './courses.ts';
+export * from './assessments.ts';

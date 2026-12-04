@@ -59,6 +59,20 @@ export const router = createBrowserRouter([
             }),
           },
           {
+            path: 'courses/:courseId/assessments',
+            lazy: async () => ({
+              Component: (await import('../features/assessments/CourseAssessmentsPage.tsx'))
+                .CourseAssessmentsPage,
+            }),
+          },
+          {
+            path: 'courses/:courseId/assessments/:assessmentId',
+            lazy: async () => ({
+              Component: (await import('../features/assessments/AssessmentBuilderPage.tsx'))
+                .AssessmentBuilderPage,
+            }),
+          },
+          {
             path: 'users',
             lazy: async () => ({
               Component: (await import('../features/users/UsersPage.tsx')).UsersPage,
