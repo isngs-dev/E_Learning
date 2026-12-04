@@ -7,6 +7,8 @@ import { StatusLabel } from '../../design-system/components/StatusLabel.tsx';
 import { myCoursesQuery } from './api.ts';
 import styles from './Learning.module.css';
 
+const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
+
 export function MyCoursesPage() {
   const courses = useQuery(myCoursesQuery());
 
@@ -58,7 +60,9 @@ export function MyCoursesPage() {
               <h2 className={styles.courseTitle}>
                 <Link to={course.id}>{course.title}</Link>
               </h2>
-              <p className={styles.code}>{course.code}</p>
+              <p className={styles.code}>
+                {course.code} · Assigned {dateFormat.format(new Date(course.enrolledAt))}
+              </p>
               {course.summary !== '' && <p className={styles.muted}>{course.summary}</p>}
               {course.status === 'DEACTIVATED' && (
                 <StatusLabel tone="neutral">Read-only</StatusLabel>

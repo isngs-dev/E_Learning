@@ -27,7 +27,7 @@ setup('reset data and bootstrap the first Admin', async () => {
   const owner = new pg.Client({ connectionString: process.env.TEST_DATABASE_MIGRATOR_URL });
   await owner.connect();
   await owner.query(
-    'truncate users, sessions, accounts, password_tokens, verifications, rate_limits, audit_events cascade',
+    'truncate users, sessions, accounts, password_tokens, verifications, rate_limits, audit_events, batches cascade',
   );
   await owner.end();
 

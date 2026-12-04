@@ -11,6 +11,8 @@ import { formatBytes, KIND_LABELS } from '../courses/labels.ts';
 import { learnerFileUrl, myCourseQuery } from './api.ts';
 import styles from './Learning.module.css';
 
+const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
+
 const MAX_LINK_REFRESHES = 3;
 
 /**
@@ -154,7 +156,10 @@ export function LearnerCoursePage() {
         <ArrowLeftIcon aria-hidden="true" size={16} weight="bold" />
         My courses
       </Link>
-      <PageHeader title={data.title} description={data.code} />
+      <PageHeader
+        title={data.title}
+        description={`${data.code} · Assigned ${dateFormat.format(new Date(data.enrolledAt))}`}
+      />
       {data.status === 'DEACTIVATED' && (
         <Banner tone="info">This course has been closed. You can still read its materials.</Banner>
       )}

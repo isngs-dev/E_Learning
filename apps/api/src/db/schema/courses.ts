@@ -130,9 +130,19 @@ export const learningResources = pgTable(
   (t) => [unique('learning_resources_topic_position').on(t.topicId, t.position), ordering(t)],
 );
 
+/** A named learner cohort for batch-wise reporting (D-09). Archived, never deleted. */
+export const batches = pgTable('batches', {
+  id: primaryId(),
+  name: citext().notNull().unique(),
+  description: text().notNull().default(''),
+  archivedAt: timestamp({ withTimezone: true }),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+});
+
 /**
- * Learner ↔ course assignment (D-36). Created now so Learner pages show only assigned
- * courses; the Admin screens that manage it arrive in Sprint 3.
+ * Learner ↔ course assignment. One row per pair, never deleted: withdrawal sets
+ * `WITHDRAWN` and re-assignment restores the same row (D-38).
  */
 export const enrolments = pgTable(
   'enrolments',
@@ -145,6 +155,7 @@ export const enrolments = pgTable(
       .notNull()
       .references(() => users.id, { onDelete: 'restrict' }),
     status: enrolmentStatus().notNull().default('ACTIVE'),
+    batchId: uuid().references(() => batches.id, { onDelete: 'restrict' }),
     enrolledBy: uuid()
       .notNull()
       .references(() => users.id, { onDelete: 'restrict' }),

@@ -10,6 +10,7 @@ import type { z } from 'zod';
 import type { Database, Db } from '../../db/client.ts';
 import { courses, fileObjects, learningResources, modules, topics } from '../../db/schema/index.ts';
 import { AppError, type FieldError } from '../../lib/errors.ts';
+import { isUniqueViolation, likePattern } from '../../lib/sql.ts';
 import { recordAudit, type AuditContext } from '../audit/record.ts';
 
 type CourseListQuery = z.infer<typeof CourseListQuerySchema>;
@@ -22,16 +23,6 @@ const NOT_FOUND = new AppError(404, 'not-found', 'This item does not exist.');
 const CODE_IN_USE = new AppError(409, 'code-in-use', 'A course with this code already exists.', [
   { path: '/code', message: 'A course with this code already exists.' },
 ]);
-
-function isUniqueViolation(error: unknown): boolean {
-  const e = error as { code?: unknown; cause?: { code?: unknown } } | null;
-  return e?.code === '23505' || e?.cause?.code === '23505';
-}
-
-/** Escapes LIKE wildcards so search text is matched literally. */
-function likePattern(text: string): string {
-  return `%${text.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
-}
 
 // ---------------------------------------------------------------------------
 // Ordered curriculum items (modules, topics, resources)

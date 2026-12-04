@@ -1,8 +1,28 @@
 import AxeBuilder from '@axe-core/playwright';
 import { test as base, expect, type Page } from '@playwright/test';
+import pg from 'pg';
 
-/** Fails the test on any console error, which includes Content Security Policy violations. */
-export const test = base.extend<{ consoleErrors: string[] }>({
+export const test = base.extend<{ consoleErrors: string[]; ipRateLimits: undefined }>({
+  /**
+   * Every E2E request comes from 127.0.0.1, so per-IP rate limits would be shared by the
+   * whole suite. Clearing the per-IP buckets before each test scopes them to that test.
+   * The limits themselves are covered by the integration tests; per-email limits stay.
+   */
+  ipRateLimits: [
+    // eslint-disable-next-line no-empty-pattern -- Playwright requires a destructured argument.
+    async ({}, use) => {
+      const db = new pg.Client({ connectionString: process.env.TEST_DATABASE_URL });
+      await db.connect();
+      try {
+        await db.query(`delete from rate_limits where key like '%:ip:%'`);
+      } finally {
+        await db.end();
+      }
+      await use(undefined);
+    },
+    { auto: true },
+  ],
+  /** Fails the test on any console error, which includes Content Security Policy violations. */
   consoleErrors: async ({ page }, use) => {
     const errors: string[] = [];
     page.on('console', (message) => {

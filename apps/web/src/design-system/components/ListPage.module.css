@@ -121,7 +121,7 @@
 
 @media (min-width: 48rem) {
   .filters {
-    grid-template-columns: minmax(16rem, 2fr) minmax(10rem, 1fr) minmax(10rem, 1fr);
+    grid-template-columns: minmax(16rem, 2fr) repeat(auto-fit, minmax(10rem, 1fr));
     align-items: start;
   }
 }

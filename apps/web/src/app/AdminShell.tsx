@@ -1,9 +1,18 @@
-import { BooksIcon, PulseIcon, UserCircleIcon, UsersIcon } from '@phosphor-icons/react';
+import {
+  BooksIcon,
+  ClipboardTextIcon,
+  PulseIcon,
+  UserCircleIcon,
+  UsersFourIcon,
+  UsersIcon,
+} from '@phosphor-icons/react';
 import { RequireRole } from './RequireRole.tsx';
 import { Shell, type NavItem } from './Shell.tsx';
 
 const ADMIN_NAV: readonly NavItem[] = [
   { to: '/admin/courses', label: 'Courses', icon: BooksIcon },
+  { to: '/admin/enrolments', label: 'Enrolments', icon: ClipboardTextIcon },
+  { to: '/admin/batches', label: 'Batches', icon: UsersFourIcon },
   { to: '/admin/users', label: 'Users', icon: UsersIcon },
   { to: '/admin/system-status', label: 'System status', icon: PulseIcon },
   { to: '/admin/account', label: 'Account', icon: UserCircleIcon },

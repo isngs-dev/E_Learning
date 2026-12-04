@@ -11,6 +11,7 @@ import { loggerOptions } from './lib/logger.ts';
 import { createStorage } from './lib/storage.ts';
 import { generateRequestId, REQUEST_ID_HEADER } from './lib/request-id.ts';
 import { courseRoutes } from './modules/courses/routes.ts';
+import { enrolmentRoutes } from './modules/enrolments/routes.ts';
 import { healthRoutes } from './modules/health/routes.ts';
 import { registerAccessControl } from './modules/identity/access.ts';
 import { createAuth } from './modules/identity/auth.ts';
@@ -62,6 +63,7 @@ export async function buildApp({ config, database, jobs }: AppDependencies) {
   await app.register(identityRoutes, { auth, database, jobs });
   await app.register(userRoutes, { database, jobs });
   await app.register(courseRoutes, { database, storage, jobs });
+  await app.register(enrolmentRoutes, { database });
 
   const webDistDir = config.WEB_DIST_DIR;
   if (webDistDir !== undefined) {

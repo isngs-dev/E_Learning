@@ -65,6 +65,24 @@ export const router = createBrowserRouter([
             }),
           },
           {
+            path: 'users/:userId',
+            lazy: async () => ({
+              Component: (await import('../features/users/UserPage.tsx')).UserPage,
+            }),
+          },
+          {
+            path: 'enrolments',
+            lazy: async () => ({
+              Component: (await import('../features/enrolments/EnrolmentsPage.tsx')).EnrolmentsPage,
+            }),
+          },
+          {
+            path: 'batches',
+            lazy: async () => ({
+              Component: (await import('../features/enrolments/BatchesPage.tsx')).BatchesPage,
+            }),
+          },
+          {
             path: 'system-status',
             lazy: async () => ({
               Component: (await import('../features/system-status/SystemStatusPage.tsx'))

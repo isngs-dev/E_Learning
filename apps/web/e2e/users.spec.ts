@@ -30,6 +30,9 @@ test.describe('user administration', () => {
     page,
     browser,
   }, testInfo) => {
+    // An email round trip, two password saves and a sign-in: argon2 hashing makes this
+    // journey slower than 30 s when the whole suite runs in parallel.
+    test.setTimeout(60_000);
     const email = uniqueEmail(testInfo, 'invitee');
     await page.goto('/admin/users');
     await page.getByRole('button', { name: 'Invite user' }).click();

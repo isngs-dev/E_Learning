@@ -4,19 +4,21 @@ import {
   UserStatusSchema,
   type UserSummary,
 } from '@elearning/contracts';
-import { ArrowDownIcon, ArrowUpIcon, PlusIcon } from '@phosphor-icons/react';
+import { PlusIcon } from '@phosphor-icons/react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router';
+import { useState } from 'react';
+import { Link } from 'react-router';
 import { ActionMenu, type MenuAction } from '../../design-system/components/ActionMenu.tsx';
 import { Banner } from '../../design-system/components/Banner.tsx';
 import { Button } from '../../design-system/components/Button.tsx';
 import { Dialog, DialogActions } from '../../design-system/components/Dialog.tsx';
 import { PageHeader } from '../../design-system/components/PageHeader.tsx';
 import { Pagination } from '../../design-system/components/Pagination.tsx';
+import { SortHeader } from '../../design-system/components/SortHeader.tsx';
 import { Select } from '../../design-system/components/Select.tsx';
 import { StatusLabel } from '../../design-system/components/StatusLabel.tsx';
 import { TextField } from '../../design-system/components/TextField.tsx';
+import { useListQuery } from '../../lib/list-query.ts';
 import { useCurrentUser } from '../auth/current-user.ts';
 import { runUserAction, USERS_KEY, usersQuery, type UserAction } from './api.ts';
 import { InviteUserDialog } from './InviteUserDialog.tsx';
@@ -33,8 +35,6 @@ const STATUS_FILTERS = [
   ...UserStatusSchema.options.map((status) => ({ id: status, label: STATUS_LABELS[status].label })),
 ] as const;
 
-type SortField = 'name' | 'lastSignInAt' | 'createdAt';
-
 const SUCCESS_MESSAGES: Record<UserAction, (user: UserSummary) => string> = {
   deactivate: (u) => `${u.name} has been deactivated and signed out.`,
   reactivate: (u) =>
@@ -47,39 +47,12 @@ const SUCCESS_MESSAGES: Record<UserAction, (user: UserSummary) => string> = {
 export function UsersPage() {
   const currentUser = useCurrentUser();
   const queryClient = useQueryClient();
-  const [searchParams, setSearchParams] = useSearchParams();
-  // Invalid or tampered URL parameters fall back to the defaults.
-  const parsedQuery = UserListQuerySchema.safeParse(Object.fromEntries(searchParams));
-  const query = parsedQuery.success ? parsedQuery.data : UserListQuerySchema.parse({});
+  const { query, updateQuery, searchText, setSearchText } = useListQuery(UserListQuerySchema);
   const users = useQuery(usersQuery(query));
 
-  const [searchText, setSearchText] = useState(query.search ?? '');
   const [inviteOpen, setInviteOpen] = useState(false);
   const [confirming, setConfirming] = useState<UserSummary | null>(null);
   const [notice, setNotice] = useState<{ tone: 'success' | 'danger'; text: string } | null>(null);
-
-  function updateQuery(changes: Record<string, string | undefined>, resetPage = true) {
-    setSearchParams((previous) => {
-      const next = new URLSearchParams(previous);
-      for (const [key, value] of Object.entries(changes)) {
-        if (value === undefined || value === '' || value === 'all') next.delete(key);
-        else next.set(key, value);
-      }
-      if (resetPage) next.delete('page');
-      return next;
-    });
-  }
-
-  // Search as the Admin types, without a request per keystroke.
-  useEffect(() => {
-    if (searchText.trim() === (query.search ?? '')) return;
-    const timer = setTimeout(() => {
-      updateQuery({ search: searchText.trim() });
-    }, 300);
-    return () => {
-      clearTimeout(timer);
-    };
-  });
 
   const action = useMutation({
     mutationFn: ({ user, kind }: { user: UserSummary; kind: UserAction }) =>
@@ -122,30 +95,6 @@ export function UsersPage() {
       });
     }
     return actions;
-  }
-
-  function sortHeader(field: SortField, label: string) {
-    const active = query.sort === field;
-    const ascending = query.direction === 'asc';
-    return (
-      <th scope="col" aria-sort={active ? (ascending ? 'ascending' : 'descending') : undefined}>
-        <button
-          type="button"
-          className={styles.sortButton}
-          onClick={() => {
-            updateQuery({ sort: field, direction: active && ascending ? 'desc' : 'asc' });
-          }}
-        >
-          {label}
-          {active &&
-            (ascending ? (
-              <ArrowUpIcon aria-hidden="true" size={14} weight="bold" />
-            ) : (
-              <ArrowDownIcon aria-hidden="true" size={14} weight="bold" />
-            ))}
-        </button>
-      </th>
-    );
   }
 
   const hasFilters =
@@ -257,11 +206,16 @@ export function UsersPage() {
               </caption>
               <thead>
                 <tr>
-                  {sortHeader('name', 'Name')}
+                  <SortHeader label="Name" field="name" query={query} onSort={updateQuery} />
                   <th scope="col">Role</th>
                   <th scope="col">Status</th>
-                  {sortHeader('lastSignInAt', 'Last signed in')}
-                  {sortHeader('createdAt', 'Added')}
+                  <SortHeader
+                    label="Last signed in"
+                    field="lastSignInAt"
+                    query={query}
+                    onSort={updateQuery}
+                  />
+                  <SortHeader label="Added" field="createdAt" query={query} onSort={updateQuery} />
                   <th scope="col">
                     <span className="visually-hidden">Actions</span>
                   </th>
@@ -275,7 +229,7 @@ export function UsersPage() {
                     <tr key={user.id}>
                       <td>
                         <span className={styles.name}>
-                          {user.name}
+                          <Link to={`/admin/users/${user.id}`}>{user.name}</Link>
                           {user.id === currentUser.id && <span className={styles.you}> (you)</span>}
                         </span>
                         <span className={styles.email}>{user.email}</span>

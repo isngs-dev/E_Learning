@@ -106,18 +106,20 @@ const summaryColumns = {
   title: courses.title,
   summary: courses.summary,
   status: courses.status,
+  enrolledAt: enrolments.enrolledAt,
 };
 
 export async function listLearnerCourses(
   database: Database,
   learnerId: string,
 ): Promise<LearnerCourseSummary[]> {
-  return database.db
+  const rows = await database.db
     .select(summaryColumns)
     .from(courses)
     .innerJoin(enrolments, eq(enrolments.courseId, courses.id))
     .where(and(eq(enrolments.learnerId, learnerId), VISIBLE_COURSE, CURRENT_ENROLMENT))
     .orderBy(asc(courses.title), asc(courses.id));
+  return rows.map((row) => ({ ...row, enrolledAt: row.enrolledAt.toISOString() }));
 }
 
 export async function getLearnerCourse(
@@ -184,6 +186,7 @@ export async function getLearnerCourse(
 
   return {
     ...course,
+    enrolledAt: course.enrolledAt.toISOString(),
     modules: moduleRows.map((m) => ({
       ...m,
       topics: topicRows

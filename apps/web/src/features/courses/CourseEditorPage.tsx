@@ -268,6 +268,9 @@ export function CourseEditorPage() {
             Read-only for learners already assigned; no new assignments.
           </span>
         )}
+        {data.status !== 'DRAFT' && (
+          <Link to={`/admin/enrolments?courseId=${data.id}`}>View enrolments</Link>
+        )}
       </div>
 
       {notice !== null && (

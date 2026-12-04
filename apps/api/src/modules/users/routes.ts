@@ -1,5 +1,6 @@
 import {
   InviteUserRequestSchema,
+  UpdateUserRequestSchema,
   UserIdParamsSchema,
   UserListQuerySchema,
   UserListResponseSchema,
@@ -13,9 +14,11 @@ import { consumeRateLimit } from '../../lib/rate-limit.ts';
 import { auditContext, requireAuth } from '../identity/access.ts';
 import {
   deactivateUser,
+  getUser,
   inviteUser,
   listUsers,
   reactivateUser,
+  renameUser,
   resendInvitation,
 } from './service.ts';
 
@@ -63,6 +66,35 @@ export const userRoutes: FastifyPluginCallbackZod<UserRouteOptions> = (
       const user = await inviteUser(database, jobs, auditContext(request), request.body);
       return reply.status(201).send(user);
     },
+  );
+
+  app.get(
+    '/api/v1/admin/users/:id',
+    {
+      config: admin,
+      schema: {
+        summary: 'Get a user',
+        tags,
+        params: UserIdParamsSchema,
+        response: { 200: UserSummarySchema },
+      },
+    },
+    (request) => getUser(database, request.params.id),
+  );
+
+  app.put(
+    '/api/v1/admin/users/:id',
+    {
+      config: admin,
+      schema: {
+        summary: "Change a user's name (email stays fixed)",
+        tags,
+        params: UserIdParamsSchema,
+        body: UpdateUserRequestSchema,
+        response: { 200: UserSummarySchema },
+      },
+    },
+    (request) => renameUser(database, auditContext(request), request.params.id, request.body.name),
   );
 
   app.post(

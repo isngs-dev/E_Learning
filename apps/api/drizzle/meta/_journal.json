@@ -29,6 +29,13 @@
       "when": 1796373314143,
       "tag": "0003_courses",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796383652977,
+      "tag": "0004_enrolment",
+      "breakpoints": true
     }
   ]
 }

@@ -1,16 +1,18 @@
 import { CourseListQuerySchema, CourseStatusSchema } from '@elearning/contracts';
-import { ArrowDownIcon, ArrowUpIcon, PlusIcon } from '@phosphor-icons/react';
+import { PlusIcon } from '@phosphor-icons/react';
 import { useQuery } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router';
+import { useState } from 'react';
+import { Link, useNavigate } from 'react-router';
 import { Banner } from '../../design-system/components/Banner.tsx';
 import { Button } from '../../design-system/components/Button.tsx';
 import styles from '../../design-system/components/ListPage.module.css';
 import { PageHeader } from '../../design-system/components/PageHeader.tsx';
 import { Pagination } from '../../design-system/components/Pagination.tsx';
+import { SortHeader } from '../../design-system/components/SortHeader.tsx';
 import { Select } from '../../design-system/components/Select.tsx';
 import { StatusLabel } from '../../design-system/components/StatusLabel.tsx';
 import { TextField } from '../../design-system/components/TextField.tsx';
+import { useListQuery } from '../../lib/list-query.ts';
 import { coursesQuery } from './api.ts';
 import { CourseDetailsDialog } from './CourseDetailsDialog.tsx';
 import { COURSE_STATUS } from './labels.ts';
@@ -24,62 +26,11 @@ const STATUS_FILTERS = [
   })),
 ] as const;
 
-type SortField = 'title' | 'code' | 'updatedAt';
-
 export function CoursesPage() {
   const navigate = useNavigate();
-  const [searchParams, setSearchParams] = useSearchParams();
-  const parsed = CourseListQuerySchema.safeParse(Object.fromEntries(searchParams));
-  const query = parsed.success ? parsed.data : CourseListQuerySchema.parse({});
+  const { query, updateQuery, searchText, setSearchText } = useListQuery(CourseListQuerySchema);
   const courses = useQuery(coursesQuery(query));
-  const [searchText, setSearchText] = useState(query.search ?? '');
   const [createOpen, setCreateOpen] = useState(false);
-
-  function updateQuery(changes: Record<string, string | undefined>, resetPage = true) {
-    setSearchParams((previous) => {
-      const next = new URLSearchParams(previous);
-      for (const [key, value] of Object.entries(changes)) {
-        if (value === undefined || value === '' || value === 'all') next.delete(key);
-        else next.set(key, value);
-      }
-      if (resetPage) next.delete('page');
-      return next;
-    });
-  }
-
-  useEffect(() => {
-    if (searchText.trim() === (query.search ?? '')) return;
-    const timer = setTimeout(() => {
-      updateQuery({ search: searchText.trim() });
-    }, 300);
-    return () => {
-      clearTimeout(timer);
-    };
-  });
-
-  function sortHeader(field: SortField, label: string) {
-    const active = query.sort === field;
-    const ascending = query.direction === 'asc';
-    return (
-      <th scope="col" aria-sort={active ? (ascending ? 'ascending' : 'descending') : undefined}>
-        <button
-          type="button"
-          className={styles.sortButton}
-          onClick={() => {
-            updateQuery({ sort: field, direction: active && ascending ? 'desc' : 'asc' });
-          }}
-        >
-          {label}
-          {active &&
-            (ascending ? (
-              <ArrowUpIcon aria-hidden="true" size={14} weight="bold" />
-            ) : (
-              <ArrowDownIcon aria-hidden="true" size={14} weight="bold" />
-            ))}
-        </button>
-      </th>
-    );
-  }
 
   const hasFilters = query.search !== undefined || query.status !== undefined;
   const data = courses.data;
@@ -180,11 +131,16 @@ export function CoursesPage() {
               </caption>
               <thead>
                 <tr>
-                  {sortHeader('title', 'Course')}
-                  {sortHeader('code', 'Code')}
+                  <SortHeader label="Course" field="title" query={query} onSort={updateQuery} />
+                  <SortHeader label="Code" field="code" query={query} onSort={updateQuery} />
                   <th scope="col">Status</th>
                   <th scope="col">Modules</th>
-                  {sortHeader('updatedAt', 'Last changed')}
+                  <SortHeader
+                    label="Last changed"
+                    field="updatedAt"
+                    query={query}
+                    onSort={updateQuery}
+                  />
                 </tr>
               </thead>
               <tbody>

@@ -6,6 +6,7 @@ import { accounts, passwordTokens, sessions, users } from '../../db/schema/index
 import type { JobQueue } from '../../jobs/queue.ts';
 import { QUEUES, type SendPasswordLinkJob } from '../../jobs/queues.ts';
 import { AppError } from '../../lib/errors.ts';
+import { likePattern } from '../../lib/sql.ts';
 import { recordAudit, type AuditContext } from '../audit/record.ts';
 
 type UserListQuery = z.infer<typeof UserListQuerySchema>;
@@ -34,11 +35,6 @@ function toSummary(row: SummaryRow): UserSummary {
 }
 
 const NOT_FOUND = new AppError(404, 'user-not-found', 'This user does not exist.');
-
-/** Escapes LIKE wildcards so search text is matched literally. */
-function likePattern(text: string): string {
-  return `%${text.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
-}
 
 const SORT_COLUMNS = {
   name: users.name,
@@ -215,5 +211,32 @@ export async function resendInvitation(
       entityId: id,
     });
     return toSummary(target);
+  });
+}
+
+export async function getUser(database: Database, id: string): Promise<UserSummary> {
+  const [row] = await database.db.select(summaryColumns).from(users).where(eq(users.id, id));
+  if (row === undefined) throw NOT_FOUND;
+  return toSummary(row);
+}
+
+/** Changes a user's display name. Email is the sign-in identity and stays fixed (D-39). */
+export async function renameUser(
+  database: Database,
+  context: AuditContext,
+  id: string,
+  name: string,
+): Promise<UserSummary> {
+  return database.transaction(async ({ db }) => {
+    const target = await lockUser(db, id);
+    if (target.name === name) return toSummary(target);
+    const [updated] = await db
+      .update(users)
+      .set({ name })
+      .where(eq(users.id, id))
+      .returning(summaryColumns);
+    await recordAudit(db, context, { action: 'user.renamed', entityType: 'user', entityId: id });
+    if (updated === undefined) throw NOT_FOUND;
+    return toSummary(updated);
   });
 }

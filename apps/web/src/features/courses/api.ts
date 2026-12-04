@@ -10,21 +10,24 @@ import {
   type ResourceInput,
 } from '@elearning/contracts';
 import { keepPreviousData, queryOptions } from '@tanstack/react-query';
-import { ApiError, deleteJson, getJson, postJson, putJson } from '../../lib/api-client.ts';
+import {
+  ApiError,
+  deleteJson,
+  getJson,
+  postJson,
+  putJson,
+  queryString,
+} from '../../lib/api-client.ts';
 
 export const COURSES_KEY = ['admin', 'courses'] as const;
 
 const enc = encodeURIComponent;
 
 export function coursesQuery(query: CourseListQuery) {
-  const params = new URLSearchParams();
-  for (const [key, value] of Object.entries(query) as [string, string | number | undefined][]) {
-    if (value !== undefined && value !== '') params.set(key, String(value));
-  }
   return queryOptions({
     queryKey: [...COURSES_KEY, 'list', query],
     queryFn: ({ signal }) =>
-      getJson(`/api/v1/admin/courses?${params.toString()}`, {
+      getJson(`/api/v1/admin/courses?${queryString(query)}`, {
         schema: CourseListResponseSchema,
         signal,
       }),

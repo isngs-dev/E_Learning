@@ -93,13 +93,13 @@ Deviations from the Sprint 0 draft: resources belong to a topic only (no course-
 
 ### Learners and enrolment (Sprint 3; `enrolments` created early in Sprint 2, D-36)
 
-`enrolments` exists from migration `0003` without `batch_id` (added with `batches` in Sprint 3). Learner pages show only courses with an `ACTIVE` or `COMPLETED` enrolment whose course is `PUBLISHED` or `DEACTIVATED`.
+`enrolments` was created in migration `0003`; migration `0004_enrolment` adds `batches` and `enrolments.batch_id`. Learner pages show only courses with an `ACTIVE` or `COMPLETED` enrolment whose course is `PUBLISHED` or `DEACTIVATED`. Enrolment rows are never deleted: withdrawal sets `WITHDRAWN` and re-assignment restores the same row (D-38). New enrolments need a `PUBLISHED` course, a learner who is not deactivated (invited learners may be enrolled) and, if given, an active batch. `COMPLETED` is set by the progress engine (Sprint 6).
 
-| Table                  | Key columns                                                                                                                         | Notes                                                                              |
-| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| `batches`              | `code` (unique), `name`, `description`, `status`                                                                                    | Meaning pending D-09                                                               |
-| `enrolments`           | `course_id`, `learner_id`, `batch_id?`, `status` (`ACTIVE`\|`COMPLETED`\|`WITHDRAWN`), `enrolled_by`, `enrolled_at`, `completed_at` | `unique (course_id, learner_id)` prevents duplicates. Index `(learner_id, status)` |
-| `activity_completions` | `enrolment_id`, `resource_id`, `completed_at`, `source` (`LEARNER_MARKED`)                                                          | `unique (enrolment_id, resource_id)`. No time, duration or view counts stored      |
+| Table                  | Key columns                                                                                                                         | Notes                                                                                                                                                                    |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `batches`              | `name` (citext, unique regardless of case), `description`, `archived_at`                                                            | A named learner cohort (D-09). Archived, never deleted: stays on existing enrolments, not offered for new ones. No `code` column (deviation: the name is the identifier) |
+| `enrolments`           | `course_id`, `learner_id`, `batch_id?`, `status` (`ACTIVE`\|`COMPLETED`\|`WITHDRAWN`), `enrolled_by`, `enrolled_at`, `completed_at` | `unique (course_id, learner_id)` prevents duplicates. Index `(learner_id, status)`                                                                                       |
+| `activity_completions` | `enrolment_id`, `resource_id`, `completed_at`, `source` (`LEARNER_MARKED`)                                                          | `unique (enrolment_id, resource_id)`. No time, duration or view counts stored                                                                                            |
 
 ### Assessments (Sprints 4–5)
 

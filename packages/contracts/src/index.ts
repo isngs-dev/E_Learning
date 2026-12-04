@@ -3,3 +3,4 @@ export * from './health.ts';
 export * from './problem.ts';
 export * from './users.ts';
 export * from './courses.ts';
+export * from './enrolments.ts';

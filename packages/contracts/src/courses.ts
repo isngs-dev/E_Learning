@@ -185,6 +185,7 @@ export const LearnerCourseSummarySchema = z.object({
   title: z.string(),
   summary: z.string(),
   status: CourseStatusSchema,
+  enrolledAt: z.iso.datetime({ offset: true }),
 });
 
 export const LearnerCourseListResponseSchema = z.object({
