@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { ConfigError, loadConfig } from './env.ts';
+import { ConfigError, loadConfig, loadWorkerConfig } from './env.ts';
 
-const valid = { DATABASE_URL: 'postgres://user:pass@localhost:5432/db' };
+const valid = {
+  DATABASE_URL: 'postgres://user:pass@localhost:5432/db',
+  PUBLIC_ORIGIN: 'http://localhost:5173/some/path',
+  AUTH_SECRET: 'x'.repeat(32),
+};
 
 describe('loadConfig', () => {
   it('applies safe defaults', () => {
@@ -23,12 +27,36 @@ describe('loadConfig', () => {
     expect(config.TRUST_PROXY).toBe(true);
   });
 
+  it('normalises the public origin', () => {
+    expect(loadConfig(valid).PUBLIC_ORIGIN).toBe('http://localhost:5173');
+  });
+
+  it('requires https for the public origin in production', () => {
+    expect(() =>
+      loadConfig({ ...valid, NODE_ENV: 'production', PUBLIC_ORIGIN: 'http://learn.example.com' }),
+    ).toThrow(/PUBLIC_ORIGIN/);
+    // Loopback only: nothing outside this machine can reach it.
+    expect(loadConfig({ ...valid, NODE_ENV: 'production' }).PUBLIC_ORIGIN).toBe(
+      'http://localhost:5173',
+    );
+    expect(
+      loadConfig({ ...valid, NODE_ENV: 'production', PUBLIC_ORIGIN: 'https://learn.example.com' })
+        .PUBLIC_ORIGIN,
+    ).toBe('https://learn.example.com');
+  });
+
+  it('rejects a short auth secret', () => {
+    expect(() => loadConfig({ ...valid, AUTH_SECRET: 'short' })).toThrow(/AUTH_SECRET/);
+  });
+
   it('fails fast when the database URL is missing', () => {
     expect(() => loadConfig({})).toThrow(ConfigError);
   });
 
   it('rejects a non-postgres database URL', () => {
-    expect(() => loadConfig({ DATABASE_URL: 'mysql://localhost/db' })).toThrow(/DATABASE_URL/);
+    expect(() => loadConfig({ ...valid, DATABASE_URL: 'mysql://localhost/db' })).toThrow(
+      /DATABASE_URL/,
+    );
   });
 
   it('rejects ambiguous boolean values', () => {
@@ -39,11 +67,24 @@ describe('loadConfig', () => {
     const secret = 'super-secret-password';
     let message = '';
     try {
-      loadConfig({ DATABASE_URL: `mysql://u:${secret}@h/db` });
+      loadConfig({ ...valid, DATABASE_URL: `mysql://u:${secret}@h/db` });
     } catch (error) {
       message = error instanceof Error ? error.message : '';
     }
     expect(message).toContain('DATABASE_URL');
     expect(message).not.toContain(secret);
+  });
+});
+
+describe('loadWorkerConfig', () => {
+  it('requires SMTP settings', () => {
+    expect(() => loadWorkerConfig(valid)).toThrow(/SMTP_HOST/);
+    const config = loadWorkerConfig({
+      ...valid,
+      SMTP_HOST: 'localhost',
+      SMTP_PORT: '1025',
+      EMAIL_FROM: 'Learning <no-reply@example.com>',
+    });
+    expect(config).toMatchObject({ SMTP_PORT: 1025, SMTP_SECURE: false });
   });
 });

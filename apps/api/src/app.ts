@@ -5,9 +5,16 @@ import {
   type ZodTypeProvider,
 } from 'fastify-type-provider-zod';
 import type { AppConfig } from './config/env.ts';
+import type { Database } from './db/client.ts';
+import type { JobQueue } from './jobs/queue.ts';
 import { loggerOptions } from './lib/logger.ts';
 import { generateRequestId, REQUEST_ID_HEADER } from './lib/request-id.ts';
 import { healthRoutes } from './modules/health/routes.ts';
+import { registerAccessControl } from './modules/identity/access.ts';
+import { createAuth } from './modules/identity/auth.ts';
+import { identityRoutes } from './modules/identity/routes.ts';
+import { userRoutes } from './modules/users/routes.ts';
+import { registerCsrfProtection } from './plugins/csrf.ts';
 import { notFoundProblem, registerErrorHandling } from './plugins/errors.ts';
 import { registerOpenApi } from './plugins/openapi.ts';
 import { registerSecurityHeaders } from './plugins/security.ts';
@@ -15,15 +22,13 @@ import { registerStaticWeb, sendAppShell, shouldServeAppShell } from './plugins/
 
 export interface AppDependencies {
   config: AppConfig;
-  database: {
-    ping: () => Promise<boolean>;
-    close: () => Promise<void>;
-  };
+  database: Database;
+  jobs: JobQueue;
 }
 
 const ONE_MEGABYTE = 1_048_576;
 
-export async function buildApp({ config, database }: AppDependencies) {
+export async function buildApp({ config, database, jobs }: AppDependencies) {
   const app = Fastify({
     logger: loggerOptions(config.LOG_LEVEL, 'api'),
     trustProxy: config.TRUST_PROXY,
@@ -41,12 +46,18 @@ export async function buildApp({ config, database }: AppDependencies) {
   });
 
   await registerSecurityHeaders(app);
+  // Order matters: cross-site requests are rejected before any session lookup.
+  registerCsrfProtection(app, config.PUBLIC_ORIGIN);
+  const auth = createAuth({ db: database.db, config, logger: app.log });
+  registerAccessControl(app, { auth, database });
   if (config.NODE_ENV !== 'production') {
     await registerOpenApi(app);
   }
   registerErrorHandling(app);
 
   await app.register(healthRoutes, { pingDatabase: database.ping });
+  await app.register(identityRoutes, { auth, database, jobs });
+  await app.register(userRoutes, { database, jobs });
 
   const webDistDir = config.WEB_DIST_DIR;
   if (webDistDir !== undefined) {
@@ -59,6 +70,7 @@ export async function buildApp({ config, database }: AppDependencies) {
   );
 
   app.addHook('onClose', async () => {
+    await jobs.stop();
     await database.close();
   });
 

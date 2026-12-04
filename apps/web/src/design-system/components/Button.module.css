@@ -9,6 +9,7 @@
   font: inherit;
   font-size: var(--text-label);
   font-weight: var(--weight-medium);
+  white-space: nowrap;
   cursor: pointer;
   transition:
     background-color var(--duration-fast) var(--easing-standard),
@@ -46,4 +47,24 @@
 
 .secondary[data-hovered]:not([data-disabled]) {
   background: var(--color-surface-subtle);
+}
+
+.tertiary {
+  background: transparent;
+  color: var(--color-brand);
+  padding: 0 var(--space-2);
+}
+
+.tertiary[data-hovered]:not([data-disabled]) {
+  background: var(--color-brand-subtle);
+  color: var(--color-brand-hover);
+}
+
+.danger {
+  background: var(--color-danger);
+  color: var(--color-on-brand);
+}
+
+.danger[data-hovered]:not([data-disabled]) {
+  background: var(--color-danger-hover);
 }

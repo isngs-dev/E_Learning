@@ -16,5 +16,7 @@ export async function registerOpenApi(app: FastifyInstance): Promise<void> {
     },
     transform: jsonSchemaTransform,
   });
-  app.get(OPENAPI_JSON_PATH, { schema: { hide: true } }, () => app.swagger());
+  app.get(OPENAPI_JSON_PATH, { config: { access: 'public' }, schema: { hide: true } }, () =>
+    app.swagger(),
+  );
 }

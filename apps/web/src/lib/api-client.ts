@@ -1,13 +1,61 @@
+import { ProblemDetailsSchema, type ProblemDetails } from '@elearning/contracts';
 import type { z } from 'zod';
+
+const GENERIC_MESSAGES: Record<number, string> = {
+  401: 'Sign in to continue.',
+  403: 'You do not have permission to do this.',
+  404: 'This item could not be found.',
+  429: 'Too many attempts. Wait a few minutes and try again.',
+};
 
 export class ApiError extends Error {
   override readonly name = 'ApiError';
   readonly status: number | undefined;
+  readonly problem: ProblemDetails | undefined;
 
-  constructor(message: string, status?: number) {
+  constructor(message: string, status?: number, problem?: ProblemDetails) {
     super(message);
     this.status = status;
+    this.problem = problem;
   }
+
+  /** Problem type without its URN prefix, e.g. "invalid-credentials". */
+  get code(): string | undefined {
+    return this.problem?.type.replace('urn:elearning:problem:', '');
+  }
+
+  /** Field errors keyed by form field name, for React Aria `Form validationErrors`. */
+  get fieldErrors(): Record<string, string> {
+    return Object.fromEntries(
+      (this.problem?.errors ?? []).map((e) => [e.path.replace(/^\//, ''), e.message]),
+    );
+  }
+}
+
+async function request(path: string, init: RequestInit): Promise<Response> {
+  try {
+    return await fetch(path, { credentials: 'same-origin', ...init });
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') throw error;
+    throw new ApiError('The server could not be reached. Check your connection and try again.');
+  }
+}
+
+async function errorFrom(response: Response): Promise<ApiError> {
+  const parsed = ProblemDetailsSchema.safeParse(await response.json().catch(() => undefined));
+  const problem = parsed.success ? parsed.data : undefined;
+  const message =
+    problem?.detail ??
+    GENERIC_MESSAGES[response.status] ??
+    'Something went wrong. Try again in a moment.';
+  return new ApiError(message, response.status, problem);
+}
+
+async function parseBody<T extends z.ZodType>(response: Response, schema: T): Promise<z.infer<T>> {
+  const parsed = schema.safeParse(await response.json().catch(() => undefined));
+  if (!parsed.success)
+    throw new ApiError('The server returned an unexpected response.', response.status);
+  return parsed.data;
 }
 
 interface GetJsonOptions<T extends z.ZodType> {
@@ -22,22 +70,40 @@ export async function getJson<T extends z.ZodType>(
   path: string,
   { schema, acceptStatuses = [], signal }: GetJsonOptions<T>,
 ): Promise<z.infer<T>> {
-  let response: Response;
-  try {
-    response = await fetch(path, {
-      headers: { accept: 'application/json' },
-      credentials: 'same-origin',
-      ...(signal === undefined ? {} : { signal }),
-    });
-  } catch {
-    throw new ApiError('The server could not be reached.');
+  const response = await request(path, {
+    headers: { accept: 'application/json' },
+    ...(signal === undefined ? {} : { signal }),
+  });
+  if (!response.ok && !acceptStatuses.includes(response.status)) throw await errorFrom(response);
+  return parseBody(response, schema);
+}
+
+/** Same-origin JSON POST. Returns the validated body, or undefined when no schema is given. */
+export async function postJson<T extends z.ZodType>(
+  path: string,
+  body: unknown,
+  schema: T,
+): Promise<z.infer<T>>;
+export async function postJson(path: string, body?: unknown): Promise<undefined>;
+export async function postJson(
+  path: string,
+  body: unknown = {},
+  schema?: z.ZodType,
+): Promise<unknown> {
+  const response = await request(path, {
+    method: 'POST',
+    headers: { accept: 'application/json', 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) throw await errorFrom(response);
+  return schema === undefined ? undefined : parseBody(response, schema);
+}
+
+/** Reads a form's fields as strings. */
+export function formValues(form: HTMLFormElement): Record<string, string> {
+  const values: Record<string, string> = {};
+  for (const [key, value] of new FormData(form)) {
+    if (typeof value === 'string') values[key] = value;
   }
-  if (!response.ok && !acceptStatuses.includes(response.status)) {
-    throw new ApiError(`Unexpected response (${response.status}).`, response.status);
-  }
-  const parsed = schema.safeParse(await response.json().catch(() => undefined));
-  if (!parsed.success) {
-    throw new ApiError('The server returned an unexpected response.', response.status);
-  }
-  return parsed.data;
+  return values;
 }

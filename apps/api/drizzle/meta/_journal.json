@@ -8,6 +8,20 @@
       "when": 1796364739600,
       "tag": "0000_enable_citext",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796367406553,
+      "tag": "0001_identity",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796368111176,
+      "tag": "0002_better_auth_core_schema",
+      "breakpoints": true
     }
   ]
 }

@@ -1,3 +1,3 @@
-// Drizzle table definitions are added here by the sprint that first needs each table.
-// See docs/DATA_MODEL.md for the approved model.
-export {};
+// Drizzle table definitions. Tables are added by the sprint that first needs them;
+// see docs/DATA_MODEL.md for the approved model.
+export * from './identity.ts';

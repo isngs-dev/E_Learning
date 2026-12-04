@@ -12,21 +12,28 @@
     "start:worker": "node dist/worker.js",
     "db:migrate": "node --conditions=development --env-file-if-exists=../../.env src/db/migrate.ts",
     "db:migrate:prod": "node dist/db/migrate.js",
-    "db:generate": "drizzle-kit generate"
+    "db:generate": "drizzle-kit generate",
+    "admin:create": "node --conditions=development --env-file-if-exists=../../.env src/cli/create-admin.ts",
+    "admin:create:prod": "node dist/cli/create-admin.js"
   },
   "dependencies": {
     "@fastify/helmet": "13.2.0",
     "@fastify/static": "11.0.0",
     "@fastify/swagger": "9.9.5",
+    "@node-rs/argon2": "2.2.2",
+    "@zxcvbn-ts/language-common": "4.2.0",
+    "better-auth": "1.7.29",
     "drizzle-orm": "0.45.4",
     "fastify": "5.12.8",
     "fastify-type-provider-zod": "7.0.0",
+    "nodemailer": "10.6.3",
     "pg": "8.23.1",
     "pg-boss": "12.41.0",
     "pino": "10.4.0",
     "zod": "4.6.7"
   },
   "devDependencies": {
+    "@types/nodemailer": "8.0.2",
     "@types/pg": "8.23.1",
     "drizzle-kit": "0.31.11"
   }

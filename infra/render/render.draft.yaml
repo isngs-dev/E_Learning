@@ -12,9 +12,25 @@ envVarGroups:
     envVars:
       - key: LOG_LEVEL
         value: info
+      - key: PUBLIC_ORIGIN
+        value: https://learning.example.com # PLACEHOLDER — the real custom domain
+      # SendGrid SMTP relay (D-17). Port 587 uses STARTTLS.
+      - key: SMTP_HOST
+        value: smtp.sendgrid.net
+      - key: SMTP_PORT
+        value: '587'
+      - key: SMTP_SECURE
+        value: 'false'
+      - key: SMTP_USER
+        value: apikey
+      - key: EMAIL_FROM
+        value: E-Learning <no-reply@learning.example.com> # PLACEHOLDER — verified sender
+      - key: AUTH_SECRET
+        generateValue: true
       # Secrets added in the Render dashboard, never committed:
       # DATABASE_RUNTIME_ROLE (once the runtime role exists)
-      # SendGrid and Spaces credentials (added by Sprints 1 and 2)
+      # SMTP_PASSWORD (SendGrid API key with Mail Send permission only)
+      # Spaces credentials (Sprint 2)
 
 services:
   - type: web
@@ -27,6 +43,8 @@ services:
     numInstances: 1 # raise only after load testing (Sprint 9)
     healthCheckPath: /health/ready
     preDeployCommand: node apps/api/dist/db/migrate.js
+    # First Admin, once, from a Render shell:
+    #   node apps/api/dist/cli/create-admin.js --email … --name …
     autoDeploy: false
     envVars:
       - key: NODE_ENV

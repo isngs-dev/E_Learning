@@ -6,13 +6,26 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { buildApp } from './app.ts';
 import { loadConfig, type AppConfig } from './config/env.ts';
+import { createDatabase } from './db/client.ts';
+import type { JobQueue } from './jobs/queue.ts';
 import { AppError } from './lib/errors.ts';
+
+/** The pool is lazy: nothing connects unless a test route queries the database. */
+const unusedDatabase = createDatabase({
+  url: 'postgres://unused@127.0.0.1:1/unused',
+  poolMax: 1,
+  applicationName: 'unit-test',
+  logger: { error: () => undefined },
+});
+const noJobs: JobQueue = { send: () => Promise.resolve(), stop: () => Promise.resolve() };
 
 function config(overrides: Record<string, string> = {}): AppConfig {
   return loadConfig({
     DATABASE_URL: 'postgres://unused@localhost/unused',
     LOG_LEVEL: 'silent',
     NODE_ENV: 'test',
+    PUBLIC_ORIGIN: 'https://learn.example.test',
+    AUTH_SECRET: 'unit-test-secret-unit-test-secret',
     ...overrides,
   });
 }
@@ -20,7 +33,12 @@ function config(overrides: Record<string, string> = {}): AppConfig {
 async function appWith(pingResult: boolean, overrides: Record<string, string> = {}) {
   return buildApp({
     config: config(overrides),
-    database: { ping: () => Promise.resolve(pingResult), close: () => Promise.resolve() },
+    database: {
+      ...unusedDatabase,
+      ping: () => Promise.resolve(pingResult),
+      close: () => Promise.resolve(),
+    },
+    jobs: noJobs,
   });
 }
 

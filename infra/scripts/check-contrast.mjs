@@ -41,6 +41,15 @@ const PAIRS = [
   ['warning', 'surface', TEXT],
   ['danger', 'surface', TEXT],
   ['info', 'surface', TEXT],
+  ['on-brand', 'danger', TEXT],
+  ['on-brand', 'danger-hover', TEXT],
+  ['text-primary', 'surface-subtle', TEXT],
+  ['text-primary', 'brand-subtle', TEXT],
+  ['text-primary', 'success-subtle', TEXT],
+  ['text-primary', 'warning-subtle', TEXT],
+  ['text-primary', 'danger-subtle', TEXT],
+  ['text-primary', 'info-subtle', TEXT],
+  ['text-secondary', 'brand-subtle', TEXT],
 ];
 
 function luminance(hex) {

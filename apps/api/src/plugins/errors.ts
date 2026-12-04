@@ -51,6 +51,7 @@ export function registerErrorHandling(app: FastifyInstance): void {
         problem(request, error.status, {
           type: `urn:elearning:problem:${error.code}`,
           detail: error.message,
+          ...(error.fieldErrors === undefined ? {} : { errors: [...error.fieldErrors] }),
         }),
       );
     }

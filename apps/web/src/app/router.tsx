@@ -1,16 +1,86 @@
-import { createBrowserRouter } from 'react-router';
-import { SystemStatusPage } from '../features/system-status/SystemStatusPage.tsx';
-import { AppLayout } from './AppLayout.tsx';
+import { createBrowserRouter, Navigate } from 'react-router';
+import { FullPageStatus } from './FullPageStatus.tsx';
 import { NotFoundPage } from './NotFoundPage.tsx';
+import { PublicLayout } from './PublicLayout.tsx';
+import { RootRedirect } from './RequireRole.tsx';
 import { RouteError } from './RouteError.tsx';
 
+/**
+ * Every screen is its own bundle: sign-in pages load on their own, and Admin and Learner
+ * screens load only after sign-in.
+ */
 export const router = createBrowserRouter([
   {
-    element: <AppLayout />,
     errorElement: <RouteError />,
+    hydrateFallbackElement: <FullPageStatus />,
     children: [
-      { index: true, element: <SystemStatusPage /> },
-      { path: '*', element: <NotFoundPage /> },
+      { index: true, element: <RootRedirect /> },
+      {
+        element: <PublicLayout />,
+        children: [
+          {
+            path: 'sign-in',
+            lazy: async () => ({
+              Component: (await import('../features/auth/SignInPage.tsx')).SignInPage,
+            }),
+          },
+          {
+            path: 'forgot-password',
+            lazy: async () => ({
+              Component: (await import('../features/auth/ForgotPasswordPage.tsx'))
+                .ForgotPasswordPage,
+            }),
+          },
+          {
+            path: 'set-password',
+            lazy: async () => ({
+              Component: (await import('../features/auth/SetPasswordPage.tsx')).SetPasswordPage,
+            }),
+          },
+          { path: '*', element: <NotFoundPage /> },
+        ],
+      },
+      {
+        path: 'admin',
+        lazy: async () => ({ Component: (await import('./AdminShell.tsx')).AdminShell }),
+        children: [
+          { index: true, element: <Navigate to="users" replace /> },
+          {
+            path: 'users',
+            lazy: async () => ({
+              Component: (await import('../features/users/UsersPage.tsx')).UsersPage,
+            }),
+          },
+          {
+            path: 'system-status',
+            lazy: async () => ({
+              Component: (await import('../features/system-status/SystemStatusPage.tsx'))
+                .SystemStatusPage,
+            }),
+          },
+          {
+            path: 'account',
+            lazy: async () => ({
+              Component: (await import('../features/account/AccountPage.tsx')).AccountPage,
+            }),
+          },
+          { path: '*', element: <NotFoundPage /> },
+        ],
+      },
+      {
+        path: 'learner',
+        lazy: async () => ({ Component: (await import('./LearnerShell.tsx')).LearnerShell }),
+        children: [
+          { index: true, element: <Navigate to="account" replace /> },
+          {
+            path: 'account',
+            lazy: async () => ({
+              Component: (await import('../features/account/AccountPage.tsx')).AccountPage,
+            }),
+          },
+          { path: '*', element: <NotFoundPage /> },
+        ],
+      },
     ],
   },
 ]);

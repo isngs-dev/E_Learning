@@ -1,6 +1,6 @@
 # ADR 0004: Authentication: Better Auth, email + password, database sessions
 
-- Status: Accepted (implementation in Sprint 1)
+- Status: Accepted; implemented in Sprint 1 (see Implementation notes)
 - Date: 2026-12-04
 - Owner: Engineering (Sprint 0)
 
@@ -20,3 +20,16 @@ D-16 approved email + password. Security.md requires a maintained library, adapt
 ## Consequences
 
 SSO can be added later through Better Auth plugins without changing the session model.
+
+## Implementation notes (Sprint 1)
+
+- **Better Auth runs behind our own routes.** Its HTTP router is not mounted. The platform's routes (`/api/v1/auth/*`, `/api/v1/me`) call `auth.api.signInEmail`, `getSession` and `signOut` on the server and forward the session cookie. This keeps one validation, error format (problem details), rate-limit and audit path for every endpoint, and exposes no unused Better Auth endpoints (sign-up, OAuth, email verification).
+- **Invitation and reset links do not use Better Auth's `verifications` table.** The worker generates a 32-byte random token, stores only its SHA-256 hash in `password_tokens`, and emails the raw token. The raw token is never queued, logged or stored. Links put the token in the URL fragment (`/set-password#token=…`), which browsers never send to the server, and the page removes it from the address bar on load. Links are single-use; a new link invalidates older ones of the same kind. `verifications` exists only because Better Auth's schema check requires it, and stays empty.
+- **Session tokens are stored as issued.** Better Auth keeps the session token in `sessions.token` and authenticates the cookie with an HMAC signature using `AUTH_SECRET`. A database read therefore exposes live session tokens. Mitigations: the runtime role is the only application role with access, sessions last at most 12 hours, and every session can be revoked by deleting its row. Hashing session tokens would need a Better Auth customisation and is listed as a hardening item before production.
+- **Session lifetime (D-34).** Idle timeout 60 minutes (`expiresIn`), refreshed at most every 5 minutes of activity. The 12-hour absolute limit is checked on every request by the access-control hook, which deletes the session when exceeded. The cookie cache is disabled, so revocation (deactivation, password change or reset) takes effect on the next request.
+- **Cookie name.** `__Host-el.session` when `PUBLIC_ORIGIN` is https (Secure, Path=/, no Domain); `el.session` on plain-HTTP local development.
+- **Deny by default.** Every `/api` route must declare `config.access` (`public`, `authenticated`, `admin`, `learner`); a route without one stops the server at startup, and `/api/v1/admin/*` and `/api/v1/learner/*` must use `admin` and `learner`. One request hook enforces the declaration. 401 means not signed in; 403 means wrong role and writes an `authz.denied` audit row.
+- **No account enumeration.** Unknown email, wrong password and invited-but-not-set-up accounts return the same 401 body; Better Auth hashes a dummy password for unknown emails so timing is similar. Forgot-password always answers 202. A deactivated account is only revealed (403) after the correct password.
+- **Rate limits** (fixed window in `rate_limits`, shared by all instances): sign-in 30 per IP and 10 per email per 15 minutes; reset requests 10 per IP and 3 emails per address per hour; link checks 30 per IP per 15 minutes; password change 10 per user per 15 minutes; resend invitation 5 per target per hour.
+- **First Admin.** `admin:create` CLI (once per environment; refuses when an Admin who is not deactivated exists). It sends a normal invitation; no password is ever set, printed or seeded.
+- **Open:** Admin MFA (D-35), hashing session tokens at rest, role change (no role-change feature exists yet; when added it must revoke sessions).

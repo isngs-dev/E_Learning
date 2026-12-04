@@ -7,31 +7,63 @@ const booleanString = z
   .default('false')
   .transform((value) => value === 'true');
 
-const ConfigSchema = z.object({
+const BaseSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
-  HOST: z.string().min(1).default('0.0.0.0'),
-  PORT: z.coerce.number().int().min(1).max(65535).default(3000),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
   DATABASE_URL: postgresUrl,
   DATABASE_POOL_MAX: z.coerce.number().int().min(1).max(100).default(10),
+  /** Origin users load the app from, e.g. https://learning.example.com. Used for links and CSRF. */
+  PUBLIC_ORIGIN: z.url({ protocol: /^https?$/ }).transform((value) => new URL(value).origin),
+});
+
+const ApiSchema = BaseSchema.extend({
+  HOST: z.string().min(1).default('0.0.0.0'),
+  PORT: z.coerce.number().int().min(1).max(65535).default(3000),
+  /** Signs session cookies. At least 32 characters of high-entropy secret. */
+  AUTH_SECRET: z.string().min(32),
   /** Set to true when running behind a trusted reverse proxy (e.g. Render). */
   TRUST_PROXY: booleanString,
   /** Absolute path of the built web app. When set, the API serves it (same-origin deploy). */
   WEB_DIST_DIR: z.string().min(1).optional(),
 });
 
-export type AppConfig = z.infer<typeof ConfigSchema>;
+const WorkerSchema = BaseSchema.extend({
+  SMTP_HOST: z.string().min(1),
+  SMTP_PORT: z.coerce.number().int().min(1).max(65535),
+  /** true = implicit TLS (port 465); false = STARTTLS when offered (port 587/1025). */
+  SMTP_SECURE: booleanString,
+  SMTP_USER: z.string().min(1).optional(),
+  SMTP_PASSWORD: z.string().min(1).optional(),
+  /** Sender, e.g. "Learning Platform <no-reply@example.com>". */
+  EMAIL_FROM: z.string().min(3),
+});
+
+const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
+
+/** True for addresses only this machine can reach. */
+export function isLoopbackHost(host: string): boolean {
+  return LOOPBACK_HOSTS.has(host);
+}
+
+/**
+ * Production must be served over HTTPS so cookies can be Secure. Plain HTTP is allowed
+ * only on a loopback address, which no other machine can reach (local E2E runs).
+ */
+const httpsInProduction = (c: { NODE_ENV: string; PUBLIC_ORIGIN: string }) =>
+  c.NODE_ENV !== 'production' ||
+  c.PUBLIC_ORIGIN.startsWith('https://') ||
+  isLoopbackHost(new URL(c.PUBLIC_ORIGIN).hostname);
+const httpsMessage = { message: 'must use https in production', path: ['PUBLIC_ORIGIN'] };
+
+export type AppConfig = z.infer<typeof ApiSchema>;
+export type WorkerConfig = z.infer<typeof WorkerSchema>;
 
 export class ConfigError extends Error {
   override readonly name = 'ConfigError';
 }
 
-/**
- * Parses configuration from environment variables and fails fast when invalid.
- * Error messages name the offending variables but never echo their values.
- */
-export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
-  const result = ConfigSchema.safeParse(env);
+function parse<T>(schema: z.ZodType<T>, env: NodeJS.ProcessEnv): T {
+  const result = schema.safeParse(env);
   if (!result.success) {
     const problems = result.error.issues.map(
       (issue) => `${issue.path.join('.') || '(root)'}: ${issue.message}`,
@@ -39,4 +71,16 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     throw new ConfigError(`Invalid configuration:\n  ${problems.join('\n  ')}`);
   }
   return result.data;
+}
+
+/**
+ * Parses API configuration from environment variables and fails fast when invalid.
+ * Error messages name the offending variables but never echo their values.
+ */
+export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
+  return parse(ApiSchema.refine(httpsInProduction, httpsMessage), env);
+}
+
+export function loadWorkerConfig(env: NodeJS.ProcessEnv = process.env): WorkerConfig {
+  return parse(WorkerSchema.refine(httpsInProduction, httpsMessage), env);
 }

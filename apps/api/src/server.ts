@@ -2,6 +2,7 @@ import { pino } from 'pino';
 import { buildApp } from './app.ts';
 import { loadConfig } from './config/env.ts';
 import { createDatabase } from './db/client.ts';
+import { startJobQueue } from './jobs/queue.ts';
 import { loggerOptions } from './lib/logger.ts';
 
 const config = loadConfig();
@@ -12,7 +13,10 @@ const database = createDatabase({
   applicationName: 'elearning-api',
   logger,
 });
-const app = await buildApp({ config, database });
+const jobs = await startJobQueue(config.DATABASE_URL, (err) => {
+  logger.error({ err }, 'job queue error');
+});
+const app = await buildApp({ config, database, jobs });
 
 let shuttingDown = false;
 async function shutdown(signal: string): Promise<void> {

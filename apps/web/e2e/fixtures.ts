@@ -19,8 +19,13 @@ export { expect };
 export async function expectNoAccessibilityViolations(page: Page): Promise<void> {
   const results = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
+    // React Aria's off-screen announcer keeps each announcement for 7 seconds; entries can
+    // point at an error message that has already been removed. It holds no page content.
+    .exclude('[data-live-announcer]')
     .analyze();
-  expect(results.violations.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
+  const describe = (v: (typeof results.violations)[number]) =>
+    `${v.id}: ${v.help} [${v.nodes.map((node) => node.target.join(' ')).join(', ')}]`;
+  expect(results.violations.map(describe)).toEqual([]);
 }
 
 export async function expectNoHorizontalScroll(page: Page): Promise<void> {

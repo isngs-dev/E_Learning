@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import pg from 'pg';
 import { PgBoss } from 'pg-boss';
 import { afterAll, describe, expect, it } from 'vitest';
@@ -5,9 +6,11 @@ import { buildApp } from '../src/app.ts';
 import { loadConfig } from '../src/config/env.ts';
 import { createDatabase } from '../src/db/client.ts';
 import { JOB_SCHEMA } from '../src/db/migrate.ts';
+import type { JobQueue } from '../src/jobs/queue.ts';
 import { testEnv } from './env.ts';
 
 const silentLogger = { error: () => undefined };
+const noJobs: JobQueue = { send: () => Promise.resolve(), stop: () => Promise.resolve() };
 
 describe('runtime database role', () => {
   const pool = new pg.Pool({ connectionString: testEnv.TEST_DATABASE_URL, max: 1 });
@@ -57,6 +60,8 @@ describe('readiness against a real database', () => {
     DATABASE_URL: testEnv.TEST_DATABASE_URL,
     LOG_LEVEL: 'silent',
     NODE_ENV: 'test',
+    PUBLIC_ORIGIN: 'http://localhost:3100',
+    AUTH_SECRET: randomBytes(32).toString('base64url'),
   });
 
   it('returns 200 when the database is reachable', async () => {
@@ -66,7 +71,7 @@ describe('readiness against a real database', () => {
       applicationName: 'test',
       logger: silentLogger,
     });
-    const app = await buildApp({ config, database });
+    const app = await buildApp({ config, database, jobs: noJobs });
     const res = await app.inject({ method: 'GET', url: '/health/ready' });
     expect(res.statusCode).toBe(200);
     expect(res.json()).toEqual({ status: 'ok', checks: { database: 'ok' } });
@@ -82,7 +87,7 @@ describe('readiness against a real database', () => {
       applicationName: 'test',
       logger: silentLogger,
     });
-    const app = await buildApp({ config, database });
+    const app = await buildApp({ config, database, jobs: noJobs });
     const res = await app.inject({ method: 'GET', url: '/health/ready' });
     expect(res.statusCode).toBe(503);
     expect(res.json()).toEqual({ status: 'unavailable', checks: { database: 'unavailable' } });

@@ -4,10 +4,13 @@ import {
   expectNoHorizontalScroll,
   test,
 } from './fixtures.ts';
+import { ADMIN_STATE } from './support.ts';
+
+test.use({ storageState: ADMIN_STATE });
 
 test.describe('system status page', () => {
   test('shows live service readiness', async ({ page, consoleErrors }) => {
-    await page.goto('/');
+    await page.goto('/admin/system-status');
     await expect(page.getByRole('heading', { level: 1, name: 'System status' })).toBeVisible();
     await expect(page.getByRole('status')).toHaveText('All services are available.');
 
@@ -19,7 +22,7 @@ test.describe('system status page', () => {
   });
 
   test('re-checks readiness on demand', async ({ page }) => {
-    await page.goto('/');
+    await page.goto('/admin/system-status');
     await expect(page.getByRole('status')).toHaveText('All services are available.');
     const readiness = page.waitForResponse(
       (res) => res.url().endsWith('/health/ready') && res.status() === 200,
@@ -31,7 +34,7 @@ test.describe('system status page', () => {
 
   test('reports an unreachable server without technical detail', async ({ page }) => {
     await page.route('**/health/ready', (route) => route.abort('connectionrefused'));
-    await page.goto('/');
+    await page.goto('/admin/system-status');
     await expect(page.getByRole('status')).toHaveText(
       'The application server could not be reached.',
     );
@@ -47,13 +50,13 @@ test.describe('system status page', () => {
         body: JSON.stringify({ status: 'unavailable', checks: { database: 'unavailable' } }),
       }),
     );
-    await page.goto('/');
+    await page.goto('/admin/system-status');
     await expect(page.getByRole('status')).toHaveText('Some services are unavailable.');
   });
 
   test('is operable by keyboard', async ({ page, isMobile }) => {
     test.skip(isMobile, 'keyboard journey is covered on desktop and tablet');
-    await page.goto('/');
+    await page.goto('/admin/system-status');
     await expect(page.getByRole('status')).toHaveText('All services are available.');
     await page.keyboard.press('Tab');
     const skipLink = page.getByRole('link', { name: 'Skip to main content' });
@@ -65,7 +68,7 @@ test.describe('system status page', () => {
   });
 
   test('meets WCAG 2.2 AA automated checks and fits the viewport', async ({ page }) => {
-    await page.goto('/');
+    await page.goto('/admin/system-status');
     await expect(page.getByRole('status')).toHaveText('All services are available.');
     await expectNoAccessibilityViolations(page);
     await expectNoHorizontalScroll(page);
@@ -78,7 +81,7 @@ test.describe('unknown routes', () => {
     await expect(page.getByRole('heading', { level: 1, name: 'Page not found' })).toBeVisible();
     await expectNoAccessibilityViolations(page);
     await page.getByRole('link', { name: 'Go to the start page' }).click();
-    await expect(page.getByRole('heading', { level: 1, name: 'System status' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Users' })).toBeVisible();
   });
 });
 

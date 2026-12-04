@@ -32,6 +32,7 @@
 }
 
 .wordmark {
+  text-decoration: none;
   font-family: var(--font-serif);
   font-weight: var(--weight-medium);
   font-size: var(--text-body);

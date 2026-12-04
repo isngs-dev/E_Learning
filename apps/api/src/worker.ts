@@ -1,21 +1,31 @@
 import { PgBoss } from 'pg-boss';
 import { pino } from 'pino';
-import { loadConfig } from './config/env.ts';
+import { loadWorkerConfig } from './config/env.ts';
+import { createDatabase } from './db/client.ts';
 import { JOB_SCHEMA } from './db/migrate.ts';
+import { QUEUES, type SendPasswordLinkJob } from './jobs/queues.ts';
 import { loggerOptions } from './lib/logger.ts';
+import { createMailer } from './lib/mailer.ts';
+import { purgeExpired, sendPasswordLink } from './modules/identity/jobs.ts';
 
 /**
  * Background job worker. Runs as a separate process from the same image as the API.
- * Uses the runtime role: the job schema is installed by `db:migrate`, never here.
- * Job handlers are registered by the sprints that introduce them.
+ * Uses the runtime role: the job schema and queues are installed by `db:migrate`.
  */
-const config = loadConfig();
+const config = loadWorkerConfig();
 const logger = pino(loggerOptions(config.LOG_LEVEL, 'worker'));
+const database = createDatabase({
+  url: config.DATABASE_URL,
+  poolMax: 5,
+  applicationName: 'elearning-worker',
+  logger,
+});
+const mailer = createMailer(config);
 
 const boss = new PgBoss({
   connectionString: config.DATABASE_URL,
   schema: JOB_SCHEMA,
-  application_name: 'elearning-worker',
+  application_name: 'elearning-worker-jobs',
   migrate: false,
   createSchema: false,
 });
@@ -29,6 +39,8 @@ async function shutdown(signal: string): Promise<void> {
   shuttingDown = true;
   logger.info({ signal }, 'worker shutting down');
   await boss.stop({ graceful: true, timeout: 30_000 });
+  mailer.close();
+  await database.close();
   logger.info('worker stopped');
 }
 process.once('SIGTERM', () => void shutdown('SIGTERM'));
@@ -36,8 +48,15 @@ process.once('SIGINT', () => void shutdown('SIGINT'));
 
 try {
   await boss.start();
+  const deps = { database, mailer, publicOrigin: config.PUBLIC_ORIGIN, logger };
+  await boss.work<SendPasswordLinkJob>(QUEUES.sendPasswordLink, async ([job]) => {
+    if (job) await sendPasswordLink(deps, job.data);
+  });
+  await boss.work(QUEUES.purgeExpired, () => purgeExpired(deps));
+  await boss.schedule(QUEUES.purgeExpired, '17 * * * *');
   logger.info('worker started');
 } catch (err) {
   logger.fatal({ err }, 'worker failed to start');
   process.exitCode = 1;
+  await shutdown('startup-failure');
 }

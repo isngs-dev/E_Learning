@@ -1,7 +1,9 @@
-import { Outlet } from 'react-router';
-import styles from './AppLayout.module.css';
+import { Link, Outlet } from 'react-router';
+import { PRODUCT_NAME } from '../design-system/components/PageHeader.tsx';
+import styles from './PublicLayout.module.css';
 
-export function AppLayout() {
+/** Layout for pages used without signing in: sign-in, password links, not found. */
+export function PublicLayout() {
   return (
     <>
       <a className={styles.skipLink} href="#main">
@@ -9,7 +11,9 @@ export function AppLayout() {
       </a>
       <header className={styles.topBar}>
         <div className={styles.inner}>
-          <span className={styles.wordmark}>E-Learning &amp; Training Performance Analytics</span>
+          <Link to="/" className={styles.wordmark}>
+            {PRODUCT_NAME}
+          </Link>
         </div>
       </header>
       <main id="main" tabIndex={-1} className={styles.main}>

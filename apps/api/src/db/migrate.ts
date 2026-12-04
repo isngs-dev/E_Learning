@@ -5,6 +5,7 @@ import pg from 'pg';
 import { PgBoss } from 'pg-boss';
 import { pino, type Logger } from 'pino';
 import { z } from 'zod';
+import { QUEUE_OPTIONS } from '../jobs/queues.ts';
 import { loggerOptions } from '../lib/logger.ts';
 
 /** Same relative location from src/db and dist/db. */
@@ -12,6 +13,9 @@ const MIGRATIONS_FOLDER = fileURLToPath(new URL('../../drizzle', import.meta.url
 export const JOB_SCHEMA = 'pgboss';
 
 const ROLE_NAME = /^[a-z_][a-z0-9_]{0,62}$/;
+
+/** Tables whose rows must never change once written (Security.md §6, §9). */
+const APPEND_ONLY_TABLES = ['audit_events'];
 
 export interface MigrationOptions {
   migratorUrl: string;
@@ -53,8 +57,12 @@ export async function runMigrations({ migratorUrl, runtimeRole, logger }: Migrat
       schedule: false,
     });
     await boss.start();
+    for (const [name, options] of Object.entries(QUEUE_OPTIONS)) {
+      if ((await boss.getQueue(name)) === null) await boss.createQueue(name, options);
+      else await boss.updateQueue(name, options);
+    }
     await boss.stop({ graceful: false });
-    logger.info('job queue schema ready');
+    logger.info('job queue schema and queues ready');
 
     if (role) {
       const { rows } = await pool.query<{ db: string }>('select current_database() as db');
@@ -71,6 +79,9 @@ export async function runMigrations({ migratorUrl, runtimeRole, logger }: Migrat
         ALTER DEFAULT PRIVILEGES IN SCHEMA ${JOB_SCHEMA}
           GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO ${role};
       `);
+      for (const table of APPEND_ONLY_TABLES) {
+        await pool.query(`REVOKE UPDATE, DELETE, TRUNCATE ON public.${table} FROM ${role}`);
+      }
       logger.info({ role: runtimeRole }, 'runtime privileges granted');
     }
   } finally {

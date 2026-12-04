@@ -1,0 +1,70 @@
+import { z } from 'zod';
+
+/** Password policy (D-33). The server additionally rejects common passwords. */
+export const PASSWORD_MIN_LENGTH = 12;
+export const PASSWORD_MAX_LENGTH = 128;
+
+export const RoleSchema = z.enum(['ADMIN', 'LEARNER']);
+export type Role = z.infer<typeof RoleSchema>;
+
+export const EmailSchema = z
+  .string()
+  .trim()
+  .max(254)
+  .pipe(z.email({ error: 'Enter a valid email address' }));
+
+/** Length limits only; strength rules are enforced server-side. */
+export const NewPasswordSchema = z
+  .string()
+  .min(PASSWORD_MIN_LENGTH, `Use at least ${PASSWORD_MIN_LENGTH} characters`)
+  .max(PASSWORD_MAX_LENGTH, `Use at most ${PASSWORD_MAX_LENGTH} characters`);
+
+export const SignInRequestSchema = z.object({
+  email: EmailSchema,
+  // Not validated against the policy: existing passwords must still be accepted.
+  password: z.string().min(1, 'Enter your password').max(PASSWORD_MAX_LENGTH),
+});
+
+export const CurrentUserSchema = z.object({
+  id: z.uuid(),
+  name: z.string(),
+  email: z.string(),
+  role: RoleSchema,
+});
+
+export const SessionResponseSchema = z.object({
+  user: CurrentUserSchema,
+});
+
+export const ForgotPasswordRequestSchema = z.object({
+  email: EmailSchema,
+});
+
+export const PasswordTokenSchema = z.string().min(20).max(200);
+
+export const InspectPasswordTokenRequestSchema = z.object({
+  token: PasswordTokenSchema,
+});
+
+export const InspectPasswordTokenResponseSchema = z.discriminatedUnion('status', [
+  z.object({ status: z.literal('valid'), purpose: z.enum(['INVITATION', 'PASSWORD_RESET']) }),
+  z.object({ status: z.literal('invalid') }),
+]);
+
+export const SetPasswordRequestSchema = z.object({
+  token: PasswordTokenSchema,
+  password: NewPasswordSchema,
+});
+
+export const ChangePasswordRequestSchema = z.object({
+  currentPassword: z.string().min(1, 'Enter your current password').max(PASSWORD_MAX_LENGTH),
+  newPassword: NewPasswordSchema,
+});
+
+export type SignInRequest = z.infer<typeof SignInRequestSchema>;
+export type CurrentUser = z.infer<typeof CurrentUserSchema>;
+export type SessionResponse = z.infer<typeof SessionResponseSchema>;
+export type ForgotPasswordRequest = z.infer<typeof ForgotPasswordRequestSchema>;
+export type InspectPasswordTokenResponse = z.infer<typeof InspectPasswordTokenResponseSchema>;
+export type SetPasswordRequest = z.infer<typeof SetPasswordRequestSchema>;
+export type ChangePasswordRequest = z.infer<typeof ChangePasswordRequestSchema>;

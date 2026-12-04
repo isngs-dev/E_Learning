@@ -1,0 +1,127 @@
+.page {
+  display: grid;
+  /* minmax(0, …) lets the table scroll inside its wrapper instead of widening the page. */
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-6);
+}
+
+.filters {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.loading {
+  color: var(--color-text-secondary);
+}
+
+.empty {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-3);
+  padding: var(--space-8) var(--space-6);
+  background: var(--color-surface);
+  border: var(--border-width) dashed var(--color-border-strong);
+  border-radius: var(--radius-panel);
+}
+
+.emptyTitle {
+  font-weight: var(--weight-semibold);
+}
+
+.tableWrap {
+  /* Positioned, so visually hidden labels inside stay within the scroll area. */
+  position: relative;
+  overflow-x: auto;
+  background: var(--color-surface);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-panel);
+}
+
+.tableWrap[aria-busy='true'] {
+  opacity: 0.7;
+}
+
+.table {
+  width: 100%;
+  min-width: 40rem;
+  border-collapse: collapse;
+  font-size: var(--text-label);
+}
+
+.table th,
+.table td {
+  padding: var(--space-3) var(--space-4);
+  border-bottom: var(--border-width) solid var(--color-border);
+  text-align: left;
+  vertical-align: middle;
+}
+
+.table th {
+  background: var(--color-surface-subtle);
+  color: var(--color-text-secondary);
+  font-weight: var(--weight-semibold);
+  white-space: nowrap;
+}
+
+.table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.sortButton {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 0;
+  background: none;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.sortButton:hover {
+  color: var(--color-text-primary);
+}
+
+.name {
+  display: block;
+  color: var(--color-text-primary);
+  font-size: var(--text-body);
+  font-weight: var(--weight-medium);
+}
+
+.you {
+  color: var(--color-text-muted);
+  font-weight: var(--weight-regular);
+}
+
+.email {
+  display: block;
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.date {
+  white-space: nowrap;
+}
+
+.actionsCell {
+  width: 3.5rem;
+  text-align: right;
+}
+
+.dialogText {
+  color: var(--color-text-secondary);
+}
+
+.dialogForm {
+  display: grid;
+  gap: var(--space-4);
+}
+
+@media (min-width: 48rem) {
+  .filters {
+    grid-template-columns: minmax(16rem, 2fr) minmax(10rem, 1fr) minmax(10rem, 1fr);
+    align-items: start;
+  }
+}

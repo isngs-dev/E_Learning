@@ -1,4 +1,4 @@
-import { drizzle } from 'drizzle-orm/node-postgres';
+import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
 import pg from 'pg';
 import type { Logger } from 'pino';
 import * as schema from './schema/index.ts';
@@ -8,6 +8,18 @@ export interface DatabaseOptions {
   poolMax: number;
   applicationName: string;
   logger: Pick<Logger, 'error'>;
+}
+
+export type Db = NodePgDatabase<typeof schema>;
+
+/** Runs raw SQL on the same connection; used to enqueue jobs inside a transaction. */
+export interface SqlExecutor {
+  executeSql(text: string, values?: unknown[]): Promise<{ rows: unknown[] }>;
+}
+
+export interface Transaction {
+  db: Db;
+  sql: SqlExecutor;
 }
 
 export type Database = ReturnType<typeof createDatabase>;
@@ -27,7 +39,7 @@ export function createDatabase({ url, poolMax, applicationName, logger }: Databa
     logger.error({ err }, 'idle database client error');
   });
 
-  const db = drizzle({ client: pool, schema, casing: 'snake_case' });
+  const db: Db = drizzle({ client: pool, schema, casing: 'snake_case' });
 
   async function ping(): Promise<boolean> {
     let timer: NodeJS.Timeout | undefined;
@@ -45,5 +57,27 @@ export function createDatabase({ url, poolMax, applicationName, logger }: Databa
     }
   }
 
-  return { db, pool, ping, close: () => pool.end() };
+  /**
+   * Runs `work` in one transaction. Drizzle queries and raw SQL (e.g. job enqueueing)
+   * share the connection, so they commit or roll back together.
+   */
+  async function transaction<T>(work: (tx: Transaction) => Promise<T>): Promise<T> {
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const result = await work({
+        db: drizzle({ client, schema, casing: 'snake_case' }),
+        sql: { executeSql: (text, values) => client.query(text, values) },
+      });
+      await client.query('COMMIT');
+      return result;
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  return { db, pool, ping, transaction, close: () => pool.end() };
 }
