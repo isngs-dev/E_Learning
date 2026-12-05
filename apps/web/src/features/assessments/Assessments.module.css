@@ -259,3 +259,56 @@
   outline: none;
   box-shadow: var(--focus-ring);
 }
+
+.learnerText {
+  max-width: var(--measure);
+  padding: var(--space-3);
+  background: var(--color-surface-subtle);
+  border-left: 3px solid var(--color-border-strong);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.reviewList {
+  display: grid;
+  gap: var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.reviewItem {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  background: var(--color-surface);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-panel);
+}
+
+.reviewStem {
+  font-size: var(--text-body);
+  font-weight: var(--weight-semibold);
+  white-space: pre-line;
+}
+
+.reviewColumns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+  gap: var(--space-4);
+}
+
+.reviewLabel {
+  margin-bottom: var(--space-1);
+  color: var(--color-text-secondary);
+  font-size: var(--text-label);
+  font-weight: var(--weight-medium);
+}
+
+.gradeFields {
+  display: grid;
+  gap: var(--space-3);
+  max-width: var(--measure);
+  padding-top: var(--space-3);
+  border-top: var(--border-width) solid var(--color-border);
+}

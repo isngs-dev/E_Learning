@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { LearnerAssessmentSummarySchema } from './attempts.ts';
 
 const MIB = 1_048_576;
 
@@ -111,22 +112,22 @@ export const AdminResourceSchema = z.object({
   }),
 });
 
-const outline = <R extends z.ZodType>(resource: R) =>
-  z.array(
-    z.object({
-      id: z.uuid(),
-      title: z.string(),
-      description: z.string(),
-      topics: z.array(
-        z.object({
-          id: z.uuid(),
-          title: z.string(),
-          description: z.string(),
-          resources: z.array(resource),
-        }),
-      ),
-    }),
-  );
+const moduleOutline = <R extends z.ZodType>(resource: R) =>
+  z.object({
+    id: z.uuid(),
+    title: z.string(),
+    description: z.string(),
+    topics: z.array(
+      z.object({
+        id: z.uuid(),
+        title: z.string(),
+        description: z.string(),
+        resources: z.array(resource),
+      }),
+    ),
+  });
+
+const outline = <R extends z.ZodType>(resource: R) => z.array(moduleOutline(resource));
 
 export const AdminCourseSchema = z.object({
   id: z.uuid(),
@@ -194,7 +195,14 @@ export const LearnerCourseListResponseSchema = z.object({
 
 export const LearnerCourseSchema = LearnerCourseSummarySchema.extend({
   description: z.string(),
-  modules: outline(LearnerResourceSchema),
+  /** A locked module (D-13) comes without topics; `lockedReason` says what opens it. */
+  modules: z.array(
+    moduleOutline(LearnerResourceSchema).extend({
+      locked: z.boolean(),
+      lockedReason: z.string().nullable(),
+    }),
+  ),
+  assessments: z.array(LearnerAssessmentSummarySchema),
 });
 
 export type CourseInput = z.input<typeof CourseInputSchema>;

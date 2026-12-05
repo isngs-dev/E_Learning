@@ -71,6 +71,7 @@ test.describe('assessment authoring', () => {
     ).toBeVisible();
     await expect(page.getByText('Version 1 · Draft')).toBeVisible();
     await expect(page.getByText('Set a pass mark.')).toBeVisible();
+    await expect(page.getByText('Set a time limit.')).toBeVisible();
 
     // Single choice
     await page.getByRole('button', { name: 'Add question' }).click();
@@ -138,8 +139,17 @@ test.describe('assessment authoring', () => {
     await dialog.getByRole('button', { name: 'Cancel' }).click();
 
     await page.getByLabel('Pass mark (%)').fill('70');
+    await page.getByLabel('Time limit (minutes)').fill('481');
+    await page.getByRole('button', { name: 'Save settings' }).click();
+    await expect(page.getByText('Use whole minutes from 1 to 480 (8 hours).')).toBeVisible();
+    // Correcting the value then clicking must save: the error line keeps its space until the
+    // click lands, so the button does not move under the pointer when the error leaves on blur.
+    await page.getByLabel('Time limit (minutes)').fill('90');
     await page.getByRole('button', { name: 'Save settings' }).click();
     await expect(page.getByText('Settings saved.')).toBeVisible();
+    await expect(
+      page.getByText('1 hour 30 minutes from the start.', { exact: false }),
+    ).toBeVisible();
     await expect(page.getByText('Before you can publish')).toBeHidden();
     await expectNoAccessibilityViolations(page);
     await expectNoHorizontalScroll(page);
@@ -195,7 +205,7 @@ test.describe('assessment authoring', () => {
     });
     await page.request.put(`/api/v1/admin/assessments/${pre.id}/draft`, {
       headers: ORIGIN_HEADER,
-      data: { passMarkPercent: 50, pairingMode: null },
+      data: { passMarkPercent: 50, pairingMode: null, timeLimitMinutes: 20 },
     });
     expect((await api(`/assessments/${pre.id}/publish`, {})).status()).toBe(200);
 
@@ -211,6 +221,7 @@ test.describe('assessment authoring', () => {
 
     await choose(page, page.getByRole('main'), /Pairing with the pre-assessment/, 'Same questions');
     await page.getByLabel('Pass mark (%)').fill('80');
+    await page.getByLabel('Time limit (minutes)').fill('20');
     await page.getByRole('button', { name: 'Save settings' }).click();
     await expect(page.getByText('Settings saved.')).toBeVisible();
 

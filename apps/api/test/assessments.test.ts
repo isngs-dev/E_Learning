@@ -181,7 +181,13 @@ const setPassMark = (
   id: string,
   passMarkPercent: number | null,
   pairingMode = null as string | null,
-) => asAdmin('PUT', `/api/v1/admin/assessments/${id}/draft`, { passMarkPercent, pairingMode });
+  timeLimitMinutes = 30 as number | null,
+) =>
+  asAdmin('PUT', `/api/v1/admin/assessments/${id}/draft`, {
+    passMarkPercent,
+    pairingMode,
+    timeLimitMinutes,
+  });
 
 const publish = (id: string) => asAdmin('POST', `/api/v1/admin/assessments/${id}/publish`);
 
@@ -392,14 +398,22 @@ describe('versioning and publishing (S4.5)', () => {
     const { course } = await newCourse();
     const objective = await newObjective(course.id);
     const a = await newAssessment(course.id, 'COURSE_PRE');
-    expect(a.publishProblems.map((p) => p.path)).toEqual(['/passMarkPercent', '/items']);
+    expect(a.publishProblems.map((p) => p.path)).toEqual([
+      '/passMarkPercent',
+      '/timeLimitMinutes',
+      '/items',
+    ]);
     const empty = await publish(a.id);
     expect(empty.statusCode).toBe(422);
-    expect(problemPaths(empty.body)).toEqual(['/passMarkPercent', '/items']);
+    expect(problemPaths(empty.body)).toEqual(['/passMarkPercent', '/timeLimitMinutes', '/items']);
 
     for (const item of ALL_FORMATS([objective.id])) await addOk(a.id, item);
     expect((await setPassMark(a.id, 101)).statusCode).toBe(400);
-    expect((await setPassMark(a.id, 60)).statusCode).toBe(200);
+    expect((await setPassMark(a.id, 60, null, 0)).statusCode).toBe(400);
+    expect((await setPassMark(a.id, 60, null, 481)).statusCode).toBe(400);
+    expect((await setPassMark(a.id, 60, null, null)).statusCode).toBe(200);
+    expect(problemPaths((await publish(a.id)).body)).toEqual(['/timeLimitMinutes']);
+    expect((await setPassMark(a.id, 60, null, 45)).statusCode).toBe(200);
     const v1 = await publish(a.id);
     expect(v1.statusCode, v1.body).toBe(200);
     const published = v1.json<AdminAssessment>();
@@ -407,6 +421,7 @@ describe('versioning and publishing (S4.5)', () => {
       versionNo: 1,
       status: 'PUBLISHED',
       passMarkPercent: 60,
+      policy: { timeLimitMinutes: 45, resultRelease: 'AFTER_GRADING' },
     });
     expect(published.publishProblems).toEqual([]);
 
@@ -431,7 +446,12 @@ describe('versioning and publishing (S4.5)', () => {
     const v2 = (
       await asAdmin('POST', `/api/v1/admin/assessments/${a.id}/versions`)
     ).json<AdminAssessment>();
-    expect(v2.working).toMatchObject({ versionNo: 2, status: 'DRAFT', passMarkPercent: 60 });
+    expect(v2.working).toMatchObject({
+      versionNo: 2,
+      status: 'DRAFT',
+      passMarkPercent: 60,
+      policy: { timeLimitMinutes: 45 },
+    });
     expect(v2.working.items.map((i) => [i.questionId, i.marks, i.objectiveIds])).toEqual(
       published.working.items.map((i) => [i.questionId, i.marks, i.objectiveIds]),
     );
@@ -685,7 +705,7 @@ describe('access', () => {
       [
         'PUT',
         `/api/v1/admin/assessments/${a.id}/draft`,
-        { passMarkPercent: 50, pairingMode: null },
+        { passMarkPercent: 50, pairingMode: null, timeLimitMinutes: 30 },
       ],
       ['POST', `/api/v1/admin/assessments/${a.id}/publish`],
       ['GET', `/api/v1/admin/courses/${course.id}/benchmarks`],

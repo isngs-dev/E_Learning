@@ -90,6 +90,11 @@
   font-size: var(--text-label);
 }
 
+/* A cleared error keeps its space until the press that cleared it is released. */
+.errorHeld {
+  visibility: hidden;
+}
+
 /* Select */
 .trigger {
   display: flex;

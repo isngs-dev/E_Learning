@@ -166,3 +166,106 @@
   background: var(--color-text-primary);
   border-radius: var(--radius-panel);
 }
+
+.side {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: center;
+}
+
+.locked {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  color: var(--color-text-secondary);
+}
+
+.sectionTitle {
+  font-size: var(--text-section);
+  font-weight: var(--weight-semibold);
+}
+
+.panel {
+  display: grid;
+  gap: var(--space-3);
+  max-width: var(--measure);
+  padding: var(--space-4) var(--space-6);
+  background: var(--color-surface);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-panel);
+}
+
+.result {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: center;
+  font-size: var(--text-section);
+}
+
+.rules {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding-left: var(--space-6);
+}
+
+.attempt {
+  display: grid;
+  gap: var(--space-4);
+  max-width: var(--measure);
+}
+
+.questions {
+  display: grid;
+  gap: var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.question {
+  padding: var(--space-4);
+  background: var(--color-surface);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-panel);
+}
+
+.submitBar {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-3);
+  padding-top: var(--space-4);
+  border-top: var(--border-width) solid var(--color-border);
+}
+
+/* Stays in view while the learner scrolls through the questions. */
+.countdown {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-3);
+  padding: var(--space-2) var(--space-4);
+  background: var(--color-surface);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-control);
+}
+
+.countdownLow {
+  background: var(--color-warning-subtle);
+  border-color: var(--color-warning);
+}
+
+.clock {
+  font-size: var(--text-section);
+  font-weight: var(--weight-medium);
+}
+
+.countdownNote {
+  color: var(--color-warning);
+  font-weight: var(--weight-medium);
+}

@@ -1,14 +1,23 @@
-import type { LearnerResource } from '@elearning/contracts';
-import { ArrowLeftIcon, DownloadSimpleIcon, FilePdfIcon, PlayIcon } from '@phosphor-icons/react';
+import type { LearnerAssessmentSummary, LearnerResource } from '@elearning/contracts';
+import {
+  ArrowLeftIcon,
+  DownloadSimpleIcon,
+  FilePdfIcon,
+  LockSimpleIcon,
+  PlayIcon,
+} from '@phosphor-icons/react';
 import { useQuery } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { Banner } from '../../design-system/components/Banner.tsx';
 import { Button } from '../../design-system/components/Button.tsx';
 import { PageHeader } from '../../design-system/components/PageHeader.tsx';
+import { StatusLabel } from '../../design-system/components/StatusLabel.tsx';
 import { ApiError } from '../../lib/api-client.ts';
+import { STAGE_LABELS } from '../assessments/labels.ts';
 import { formatBytes, KIND_LABELS } from '../courses/labels.ts';
 import { learnerFileUrl, myCourseQuery } from './api.ts';
+import { assessmentStatus, resultText } from './labels.ts';
 import styles from './Learning.module.css';
 
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
@@ -108,6 +117,67 @@ function ResourceItem({ resource }: { resource: LearnerResource }) {
   );
 }
 
+function actionLabel(a: LearnerAssessmentSummary): string | null {
+  switch (a.state) {
+    case 'LOCKED':
+      return null;
+    case 'AVAILABLE':
+      return a.latest === null ? 'Start' : 'Start new attempt';
+    case 'IN_PROGRESS':
+      return 'Continue';
+    case 'DONE':
+    case 'CLOSED':
+      return 'View';
+  }
+}
+
+function Assessments({
+  courseId,
+  items,
+  label,
+}: {
+  courseId: string;
+  items: LearnerAssessmentSummary[];
+  label: string;
+}) {
+  if (items.length === 0) return null;
+  return (
+    <ul className={styles.resources} aria-label={label}>
+      {items.map((a) => {
+        const status = assessmentStatus(a);
+        const action = actionLabel(a);
+        const result = a.latest?.result ?? null;
+        return (
+          <li key={a.id} className={styles.resource}>
+            <div className={styles.resourceRow}>
+              <div className={styles.resourceText}>
+                <span className={styles.resourceTitle}>{a.title}</span>
+                <span className={styles.meta}>
+                  {STAGE_LABELS[a.stage]}
+                  {result !== null && ` · ${resultText(result)}`}
+                </span>
+                {a.lockedReason !== null && <span className={styles.muted}>{a.lockedReason}</span>}
+              </div>
+              <div className={styles.side}>
+                <StatusLabel tone={status.tone}>{status.label}</StatusLabel>
+                {action !== null && (
+                  <Link
+                    className={styles.action}
+                    to={`/learner/courses/${courseId}/assessments/${a.id}`}
+                  >
+                    {action}
+                    <span className="visually-hidden"> {a.title}</span>
+                  </Link>
+                )}
+              </div>
+            </div>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 export function LearnerCoursePage() {
   const { courseId = '' } = useParams();
   const course = useQuery(myCourseQuery(courseId));
@@ -150,6 +220,8 @@ export function LearnerCoursePage() {
   }
 
   const data = course.data;
+  const stage = (name: LearnerAssessmentSummary['stage'], moduleId: string | null = null) =>
+    data.assessments.filter((a) => a.stage === name && a.moduleId === moduleId);
   return (
     <div className={styles.page}>
       <Link to="/learner/courses" className={styles.back}>
@@ -166,6 +238,7 @@ export function LearnerCoursePage() {
       {data.summary !== '' && <p className={styles.lead}>{data.summary}</p>}
       {data.description !== '' && <p className={styles.description}>{data.description}</p>}
 
+      <Assessments courseId={data.id} items={stage('COURSE_PRE')} label="Before the modules" />
       {data.modules.length === 0 && <p className={styles.muted}>This course has no content yet.</p>}
       <ol className={styles.modules}>
         {data.modules.map((module, index) => (
@@ -174,6 +247,20 @@ export function LearnerCoursePage() {
               <span className={styles.number}>Module {index + 1}</span> {module.title}
             </h2>
             {module.description !== '' && <p className={styles.muted}>{module.description}</p>}
+            <Assessments
+              courseId={data.id}
+              items={stage('MODULE_PRE', module.id)}
+              label={`Before ${module.title}`}
+            />
+            {module.locked && (
+              <p className={styles.locked}>
+                <LockSimpleIcon aria-hidden="true" size={16} weight="bold" />
+                <span>
+                  <span className="visually-hidden">Locked. </span>
+                  {module.lockedReason}
+                </span>
+              </p>
+            )}
             <ol className={styles.topics}>
               {module.topics.map((topic) => (
                 <li key={topic.id} className={styles.topic}>
@@ -191,9 +278,15 @@ export function LearnerCoursePage() {
                 </li>
               ))}
             </ol>
+            <Assessments
+              courseId={data.id}
+              items={stage('MODULE_POST', module.id)}
+              label={`After ${module.title}`}
+            />
           </li>
         ))}
       </ol>
+      <Assessments courseId={data.id} items={stage('COURSE_POST')} label="After the modules" />
     </div>
   );
 }

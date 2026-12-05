@@ -21,6 +21,7 @@ import { z } from 'zod';
 import type { Database } from '../../db/client.ts';
 import type { JobQueue } from '../../jobs/queue.ts';
 import type { Storage } from '../../lib/storage.ts';
+import { expireOverdue } from '../attempts/service.ts';
 import { auditContext, requireAuth } from '../identity/access.ts';
 import {
   adminResourceLink,
@@ -337,7 +338,12 @@ export const courseRoutes: FastifyPluginCallbackZod<CourseRouteOptions> = (
         response: { 200: LearnerCourseSchema },
       },
     },
-    (request) => getLearnerCourse(database, requireAuth(request).user.id, request.params.id),
+    async (request) => {
+      const learnerId = requireAuth(request).user.id;
+      // Timed attempts that ran out are submitted first, so gating and states are current.
+      await expireOverdue(database, learnerId);
+      return getLearnerCourse(database, learnerId, request.params.id);
+    },
   );
 
   app.get(

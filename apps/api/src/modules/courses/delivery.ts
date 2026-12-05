@@ -11,6 +11,7 @@ import {
 } from '../../db/schema/index.ts';
 import { AppError } from '../../lib/errors.ts';
 import type { Storage } from '../../lib/storage.ts';
+import { courseProgress } from '../attempts/service.ts';
 
 const NOT_FOUND = new AppError(404, 'not-found', 'This item does not exist.');
 
@@ -66,7 +67,7 @@ export async function adminResourceLink(database: Database, storage: Storage, re
 
 /**
  * Presigned link for a learner. Answers 404 unless every link in the chain is live:
- * enrolment, visible course, module, topic, resource and a verified file.
+ * enrolment, visible course, open module, topic, resource and a verified file.
  */
 export async function learnerResourceLink(
   database: Database,
@@ -75,7 +76,7 @@ export async function learnerResourceLink(
   resourceId: string,
 ) {
   const [row] = await database.db
-    .select(fileColumns)
+    .select({ ...fileColumns, courseId: courses.id, moduleId: modules.id })
     .from(learningResources)
     .innerJoin(fileObjects, eq(fileObjects.id, learningResources.fileObjectId))
     .innerJoin(topics, eq(topics.id, learningResources.topicId))
@@ -97,6 +98,9 @@ export async function learnerResourceLink(
       ),
     );
   if (row === undefined) throw NOT_FOUND;
+  // Content of a locked module stays closed (D-13).
+  const progress = await courseProgress(database.db, learnerId, row.courseId);
+  if ((progress.moduleLocks.get(row.moduleId) ?? null) !== null) throw NOT_FOUND;
   return linkFor(storage, row);
 }
 
@@ -141,6 +145,7 @@ export async function getLearnerCourse(
       ),
     );
   if (course === undefined) throw NOT_FOUND;
+  const progress = await courseProgress(db, learnerId, courseId);
 
   const moduleRows = await db
     .select({ id: modules.id, title: modules.title, description: modules.description })
@@ -187,26 +192,36 @@ export async function getLearnerCourse(
   return {
     ...course,
     enrolledAt: course.enrolledAt.toISOString(),
-    modules: moduleRows.map((m) => ({
-      ...m,
-      topics: topicRows
-        .filter((t) => t.moduleId === m.id)
-        .map((t) => ({
-          id: t.id,
-          title: t.title,
-          description: t.description,
-          resources: resourceRows
-            .filter((r) => r.topicId === t.id)
-            .map(({ id, title, description, kind, isRequired, fileName, sizeBytes }) => ({
-              id,
-              title,
-              description,
-              kind,
-              isRequired,
-              fileName,
-              sizeBytes,
-            })),
-        })),
-    })),
+    assessments: progress.assessments.map((a) => a.summary),
+    modules: moduleRows.map((m) => {
+      const lockedReason = progress.moduleLocks.get(m.id) ?? null;
+      // A locked module is listed without its topics and resources (D-13).
+      return {
+        ...m,
+        locked: lockedReason !== null,
+        lockedReason,
+        topics:
+          lockedReason !== null
+            ? []
+            : topicRows
+                .filter((t) => t.moduleId === m.id)
+                .map((t) => ({
+                  id: t.id,
+                  title: t.title,
+                  description: t.description,
+                  resources: resourceRows
+                    .filter((r) => r.topicId === t.id)
+                    .map(({ id, title, description, kind, isRequired, fileName, sizeBytes }) => ({
+                      id,
+                      title,
+                      description,
+                      kind,
+                      isRequired,
+                      fileName,
+                      sizeBytes,
+                    })),
+                })),
+      };
+    }),
   };
 }

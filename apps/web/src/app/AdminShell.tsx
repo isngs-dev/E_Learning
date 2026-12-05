@@ -1,6 +1,7 @@
 import {
   BooksIcon,
   ClipboardTextIcon,
+  ExamIcon,
   PulseIcon,
   UserCircleIcon,
   UsersFourIcon,
@@ -11,6 +12,7 @@ import { Shell, type NavItem } from './Shell.tsx';
 
 const ADMIN_NAV: readonly NavItem[] = [
   { to: '/admin/courses', label: 'Courses', icon: BooksIcon },
+  { to: '/admin/grading', label: 'Grading', icon: ExamIcon },
   { to: '/admin/enrolments', label: 'Enrolments', icon: ClipboardTextIcon },
   { to: '/admin/batches', label: 'Batches', icon: UsersFourIcon },
   { to: '/admin/users', label: 'Users', icon: UsersIcon },

@@ -1,0 +1,702 @@
+import { randomBytes, randomUUID } from 'node:crypto';
+import {
+  DEFAULT_POLICY,
+  type AdminAssessment,
+  type AdminAttempt,
+  type AssessmentAttemptsResponse,
+  type AssessmentItemInput,
+  type GradingQueueResponse,
+  type LearnerAssessment,
+  type LearnerCourse,
+  type ProblemDetails,
+} from '@elearning/contracts';
+import { and, eq } from 'drizzle-orm';
+import pg from 'pg';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { buildApp } from '../src/app.ts';
+import { loadConfig } from '../src/config/env.ts';
+import { createDatabase } from '../src/db/client.ts';
+import {
+  accounts,
+  assessmentVersions,
+  attemptResults,
+  attempts,
+  auditEvents,
+  courses,
+  enrolments,
+  fileObjects,
+  learningResources,
+  modules,
+  responseGrades,
+  responses,
+  topics,
+  users,
+} from '../src/db/schema/index.ts';
+import { expireOverdue } from '../src/modules/attempts/service.ts';
+import { hashPassword } from '../src/modules/identity/password-hashing.ts';
+import { testEnv, testStorageEnv } from './env.ts';
+
+const ORIGIN = 'http://localhost:3100';
+const PASSWORD = `Test-${randomBytes(12).toString('base64url')}`;
+const silent = { error: () => undefined, info: () => undefined, warn: () => undefined };
+
+const database = createDatabase({
+  url: testEnv.TEST_DATABASE_URL,
+  poolMax: 6,
+  applicationName: 'attempts-test',
+  logger: silent,
+});
+const owner = new pg.Pool({ connectionString: testEnv.TEST_DATABASE_MIGRATOR_URL, max: 1 });
+
+const app = await buildApp({
+  config: loadConfig({
+    DATABASE_URL: testEnv.TEST_DATABASE_URL,
+    LOG_LEVEL: 'silent',
+    NODE_ENV: 'test',
+    PUBLIC_ORIGIN: ORIGIN,
+    AUTH_SECRET: randomBytes(32).toString('base64url'),
+    ...testStorageEnv,
+  }),
+  database: { ...database, close: () => Promise.resolve() },
+  jobs: { send: () => Promise.resolve(), stop: () => Promise.resolve() },
+});
+await app.ready();
+
+afterAll(async () => {
+  await app.close();
+  await database.close();
+  await owner.end();
+});
+
+type Method = 'GET' | 'POST' | 'PUT';
+
+function call(method: Method, url: string, payload?: object, cookie?: string) {
+  return app.inject({
+    method,
+    url,
+    ...(payload === undefined ? {} : { payload }),
+    headers: { origin: ORIGIN, ...(cookie === undefined ? {} : { cookie }) },
+  });
+}
+
+async function signedIn(role: 'ADMIN' | 'LEARNER') {
+  const [user] = await database.db
+    .insert(users)
+    .values({
+      name: `Test ${role} ${randomUUID().slice(0, 4)}`,
+      email: `${randomUUID()}@example.test`,
+      role,
+      status: 'ACTIVE',
+      emailVerified: true,
+    })
+    .returning();
+  if (user === undefined) throw new Error('insert failed');
+  await database.db.insert(accounts).values({
+    userId: user.id,
+    accountId: user.id,
+    providerId: 'credential',
+    password: await hashPassword(PASSWORD),
+  });
+  const res = await call('POST', '/api/v1/auth/sign-in', { email: user.email, password: PASSWORD });
+  const cookie = res.cookies.find((c) => c.name === 'el.session');
+  if (cookie === undefined) throw new Error('no session cookie');
+  const session = `${cookie.name}=${cookie.value}`;
+  return {
+    user,
+    as: (method: Method, url: string, payload?: object) => call(method, url, payload, session),
+  };
+}
+
+type Session = Awaited<ReturnType<typeof signedIn>>;
+let admin: Session;
+
+beforeEach(async () => {
+  await owner.query('truncate users, sessions, accounts, rate_limits, audit_events cascade');
+  admin = await signedIn('ADMIN');
+});
+
+async function ok<T>(res: Promise<{ statusCode: number; body: string; json: () => unknown }>) {
+  const r = await res;
+  expect([200, 201], r.body).toContain(r.statusCode);
+  return r.json() as T;
+}
+
+const code = (body: string) => (JSON.parse(body) as ProblemDetails).type.split(':').at(-1);
+
+/** A published course with two modules; module one has a topic and an available PDF. */
+async function newCourse() {
+  const c = `A-${randomUUID().slice(0, 8)}`;
+  const [course] = await database.db
+    .insert(courses)
+    .values({
+      code: c,
+      title: `Course ${c}`,
+      createdBy: admin.user.id,
+      status: 'PUBLISHED',
+      publishedAt: new Date(),
+    })
+    .returning();
+  if (course === undefined) throw new Error('insert failed');
+  const [m1, m2] = await database.db
+    .insert(modules)
+    .values([
+      { courseId: course.id, title: 'Module one', position: 1 },
+      { courseId: course.id, title: 'Module two', position: 2 },
+    ])
+    .returning();
+  if (m1 === undefined || m2 === undefined) throw new Error('insert failed');
+  const [topic] = await database.db
+    .insert(topics)
+    .values({ moduleId: m1.id, title: 'Topic', position: 1 })
+    .returning();
+  const [file] = await database.db
+    .insert(fileObjects)
+    .values({
+      storageKey: `test/${randomUUID()}`,
+      originalFilename: 'Notes.pdf',
+      mimeType: 'application/pdf',
+      sizeBytes: 10,
+      status: 'AVAILABLE',
+      uploadedBy: admin.user.id,
+    })
+    .returning();
+  if (topic === undefined || file === undefined) throw new Error('insert failed');
+  const [resource] = await database.db
+    .insert(learningResources)
+    .values({ topicId: topic.id, fileObjectId: file.id, title: 'Notes', kind: 'PDF', position: 1 })
+    .returning();
+  if (resource === undefined) throw new Error('insert failed');
+  const objective = await ok<{ id: string }>(
+    admin.as('POST', `/api/v1/admin/courses/${course.id}/objectives`, { statement: 'Stay safe' }),
+  );
+  return { course, m1, m2, resourceId: resource.id, objectiveId: objective.id };
+}
+
+const option = (text: string, isCorrect = false) => ({ id: randomUUID(), text, isCorrect });
+
+function questions(objectiveId: string) {
+  const correct = option('CO2', true);
+  const items: AssessmentItemInput[] = [
+    {
+      question: {
+        type: 'SINGLE_CHOICE',
+        stem: 'Which extinguisher?',
+        options: [correct, option('Water')],
+      },
+      marks: 2,
+      objectiveIds: [objectiveId],
+    },
+    {
+      question: { type: 'TRUE_FALSE', stem: 'Wedge fire doors open?', answer: false },
+      marks: 1,
+      objectiveIds: [objectiveId],
+    },
+  ];
+  return { items, correctOptionId: correct.id };
+}
+
+const descriptive: (objectiveId: string) => AssessmentItemInput = (objectiveId) => ({
+  question: { type: 'DESCRIPTIVE', stem: 'Describe the route.', rubric: 'Names both exits.' },
+  marks: 4,
+  objectiveIds: [objectiveId],
+});
+
+type Stage = 'COURSE_PRE' | 'MODULE_PRE' | 'MODULE_POST' | 'COURSE_POST';
+
+async function published(
+  courseId: string,
+  stage: Stage,
+  items: AssessmentItemInput[],
+  opts: { moduleId?: string; held?: boolean; minutes?: number } = {},
+) {
+  const a = await ok<AdminAssessment>(
+    admin.as('POST', `/api/v1/admin/courses/${courseId}/assessments`, {
+      stage,
+      moduleId: opts.moduleId ?? null,
+      title: `${stage} test`,
+    }),
+  );
+  for (const item of items)
+    await ok(admin.as('POST', `/api/v1/admin/assessments/${a.id}/items`, item));
+  await ok(
+    admin.as('PUT', `/api/v1/admin/assessments/${a.id}/draft`, {
+      passMarkPercent: 70,
+      pairingMode: stage.endsWith('POST') ? 'EQUIVALENT_OBJECTIVES' : null,
+      timeLimitMinutes: opts.minutes ?? 30,
+    }),
+  );
+  if (opts.held === true) {
+    // A Sprint 4 version recorded HELD_UNTIL_RELEASED (D-41); drafts are still editable.
+    await database.db
+      .update(assessmentVersions)
+      .set({
+        policy: {
+          ...DEFAULT_POLICY,
+          resultRelease: 'HELD_UNTIL_RELEASED',
+          timeLimitMinutes: opts.minutes ?? 30,
+        },
+      })
+      .where(
+        and(eq(assessmentVersions.assessmentId, a.id), eq(assessmentVersions.status, 'DRAFT')),
+      );
+  }
+  return ok<AdminAssessment>(admin.as('POST', `/api/v1/admin/assessments/${a.id}/publish`));
+}
+
+async function newLearner(courseId: string) {
+  const learner = await signedIn('LEARNER');
+  const [enrolment] = await database.db
+    .insert(enrolments)
+    .values({ courseId, learnerId: learner.user.id, enrolledBy: admin.user.id })
+    .returning();
+  if (enrolment === undefined) throw new Error('insert failed');
+  return { ...learner, enrolmentId: enrolment.id };
+}
+
+const start = (s: Session, assessmentId: string) =>
+  s.as('POST', `/api/v1/learner/assessments/${assessmentId}/attempts`);
+const save = (s: Session, attemptId: string, itemId: string, answer: object | null) =>
+  s.as('PUT', `/api/v1/learner/attempts/${attemptId}/responses/${itemId}`, { answer });
+const submit = (s: Session, attemptId: string) =>
+  s.as('POST', `/api/v1/learner/attempts/${attemptId}/submit`);
+
+async function startOk(s: Session, assessmentId: string) {
+  const view = await ok<LearnerAssessment>(start(s, assessmentId));
+  if (view.attempt === null) throw new Error('no attempt');
+  return { view, attempt: view.attempt };
+}
+
+async function submitBlank(s: Session, assessmentId: string) {
+  const { attempt } = await startOk(s, assessmentId);
+  return ok<LearnerAssessment>(submit(s, attempt.id));
+}
+
+const auditCount = async (action: string) =>
+  (await database.db.select().from(auditEvents).where(eq(auditEvents.action, action))).length;
+
+describe('gating and delivery (S5.1)', () => {
+  it('opens content and assessments in order and refuses files of locked modules', async () => {
+    const { course, m1, m2, resourceId, objectiveId } = await newCourse();
+    const { items } = questions(objectiveId);
+    const cpre = await published(course.id, 'COURSE_PRE', items);
+    const m1pre = await published(course.id, 'MODULE_PRE', items, { moduleId: m1.id });
+    const m1post = await published(course.id, 'MODULE_POST', items, { moduleId: m1.id });
+    const cpost = await published(course.id, 'COURSE_POST', items);
+    // A draft-only assessment is not shown to learners.
+    await ok(
+      admin.as('POST', `/api/v1/admin/courses/${course.id}/assessments`, {
+        stage: 'MODULE_PRE',
+        moduleId: m2.id,
+        title: 'Draft only',
+      }),
+    );
+    const learner = await newLearner(course.id);
+    const view = () => ok<LearnerCourse>(learner.as('GET', `/api/v1/learner/courses/${course.id}`));
+    const file = () => learner.as('GET', `/api/v1/learner/resources/${resourceId}/file`);
+    const states = (c: LearnerCourse) =>
+      Object.fromEntries(c.assessments.map((a) => [a.id, a.state]));
+
+    let c = await view();
+    expect(c.assessments.map((a) => a.id)).toEqual([cpre.id, m1pre.id, m1post.id, cpost.id]);
+    expect(states(c)).toEqual({
+      [cpre.id]: 'AVAILABLE',
+      [m1pre.id]: 'LOCKED',
+      [m1post.id]: 'LOCKED',
+      [cpost.id]: 'LOCKED',
+    });
+    expect(c.modules.map((m) => [m.locked, m.topics.length])).toEqual([
+      [true, 0],
+      [true, 0],
+    ]);
+    expect(c.modules[0]?.lockedReason).toBe('Submit “COURSE_PRE test” first.');
+    expect((await file()).statusCode).toBe(404);
+    const early = await start(learner, m1post.id);
+    expect([early.statusCode, code(early.body)]).toEqual([409, 'assessment-locked']);
+
+    await submitBlank(learner, cpre.id);
+    c = await view();
+    expect(states(c)[m1pre.id]).toBe('AVAILABLE');
+    expect(states(c)[m1post.id]).toBe('LOCKED');
+    expect(c.modules.map((m) => m.locked)).toEqual([true, false]);
+    expect((await file()).statusCode).toBe(404);
+
+    await submitBlank(learner, m1pre.id);
+    c = await view();
+    expect(c.modules[0]).toMatchObject({ locked: false, lockedReason: null });
+    expect(c.modules[0]?.topics[0]?.resources).toHaveLength(1);
+    expect((await file()).statusCode).toBe(302);
+    expect(states(c)[cpost.id]).toBe('LOCKED');
+
+    await submitBlank(learner, m1post.id);
+    expect(states(await view())[cpost.id]).toBe('AVAILABLE');
+  });
+});
+
+describe('taking an assessment (S5.2, S5.3)', () => {
+  it('starts once, hides answer keys, saves answers and submits exactly once', async () => {
+    const { course, objectiveId } = await newCourse();
+    const { items, correctOptionId } = questions(objectiveId);
+    const pre = await published(course.id, 'COURSE_PRE', items);
+    const learner = await newLearner(course.id);
+
+    const [a, b] = await Promise.all([start(learner, pre.id), start(learner, pre.id)]);
+    expect([a.statusCode, b.statusCode]).toEqual([200, 200]);
+    const { attempt } = await startOk(learner, pre.id);
+    expect(a.json<LearnerAssessment>().attempt?.id).toBe(attempt.id);
+    expect(await database.db.select().from(attempts)).toHaveLength(1);
+    expect(a.body).not.toMatch(/isCorrect|rubric/);
+    expect(attempt.items.map((i) => Object.keys(i.question).sort())).toEqual([
+      ['options', 'stem', 'type'],
+      ['stem', 'type'],
+    ]);
+
+    const [choice, tf] = attempt.items;
+    if (choice === undefined || tf === undefined) throw new Error('items missing');
+    const wrongType = await save(learner, attempt.id, choice.id, {
+      type: 'TRUE_FALSE',
+      value: true,
+    });
+    expect([wrongType.statusCode, code(wrongType.body)]).toEqual([422, 'invalid-answer']);
+    const unknown = await save(learner, attempt.id, choice.id, {
+      type: 'SINGLE_CHOICE',
+      optionId: randomUUID(),
+    });
+    expect(unknown.statusCode).toBe(422);
+    expect((await save(learner, attempt.id, randomUUID(), null)).statusCode).toBe(404);
+
+    await ok(
+      save(learner, attempt.id, choice.id, { type: 'SINGLE_CHOICE', optionId: correctOptionId }),
+    );
+    await ok(save(learner, attempt.id, tf.id, { type: 'TRUE_FALSE', value: true }));
+    await ok(save(learner, attempt.id, tf.id, null));
+    const resumed = await startOk(learner, pre.id);
+    expect(resumed.attempt.items.map((i) => i.answer)).toEqual([
+      { type: 'SINGLE_CHOICE', optionId: correctOptionId },
+      null,
+    ]);
+
+    // Another learner cannot see or change this attempt.
+    const other = await newLearner(course.id);
+    expect((await save(other, attempt.id, choice.id, null)).statusCode).toBe(404);
+    expect((await submit(other, attempt.id)).statusCode).toBe(404);
+
+    const done = await ok<LearnerAssessment>(submit(learner, attempt.id));
+    expect(done).toMatchObject({ state: 'DONE', attempt: null, attemptsUsed: 1 });
+    // Automatic-only, AFTER_GRADING: the result shows at once. 2 of 3 marks.
+    expect(done.latest).toMatchObject({
+      status: 'GRADED',
+      result: { marks: 2, maxMarks: 3, percentage: '66.67', passed: false },
+    });
+    const again = await ok<LearnerAssessment>(submit(learner, attempt.id));
+    expect(again.latest).toEqual(done.latest);
+    expect(await auditCount('attempt.submitted')).toBe(1);
+
+    const late = await save(learner, attempt.id, choice.id, null);
+    expect([late.statusCode, code(late.body)]).toEqual([409, 'attempt-submitted']);
+    const more = await start(learner, pre.id);
+    expect([more.statusCode, code(more.body)]).toEqual([409, 'no-attempts-left']);
+
+    // Database guards, as the application role.
+    await expect(
+      database.db
+        .update(responses)
+        .set({ answer: null })
+        .where(eq(responses.attemptId, attempt.id)),
+    ).rejects.toThrow();
+    await expect(database.db.update(responseGrades).set({ awardedMarks: 0 })).rejects.toThrow();
+    await expect(database.db.delete(attempts).where(eq(attempts.id, attempt.id))).rejects.toThrow();
+    await expect(database.db.update(attemptResults).set({ rawMarks: 3 })).rejects.toThrow();
+    await expect(
+      database.db.update(attempts).set({ status: 'IN_PROGRESS', submittedAt: null }),
+    ).rejects.toThrow();
+  });
+
+  it('refuses new attempts and answers on deactivated courses and withdrawn enrolments', async () => {
+    const { course, objectiveId } = await newCourse();
+    const pre = await published(course.id, 'COURSE_PRE', questions(objectiveId).items);
+    const learner = await newLearner(course.id);
+    const { attempt } = await startOk(learner, pre.id);
+
+    await database.db
+      .update(courses)
+      .set({ status: 'DEACTIVATED' })
+      .where(eq(courses.id, course.id));
+    const view = await ok<LearnerAssessment>(
+      learner.as('GET', `/api/v1/learner/assessments/${pre.id}`),
+    );
+    expect(view).toMatchObject({ state: 'CLOSED', attempt: null });
+    const saved = await save(learner, attempt.id, attempt.items[0]?.id ?? '', null);
+    expect([saved.statusCode, code(saved.body)]).toEqual([409, 'assessment-closed']);
+    expect((await submit(learner, attempt.id)).statusCode).toBe(409);
+
+    await database.db.update(courses).set({ status: 'PUBLISHED' }).where(eq(courses.id, course.id));
+    await database.db
+      .update(enrolments)
+      .set({ status: 'WITHDRAWN' })
+      .where(eq(enrolments.id, learner.enrolmentId));
+    expect((await start(learner, pre.id)).statusCode).toBe(404);
+    expect((await submit(learner, attempt.id)).statusCode).toBe(409);
+  });
+});
+
+describe('grading and results (S5.4, S5.5)', () => {
+  it('holds descriptive answers for an Admin, then calculates and shows the result', async () => {
+    const { course, objectiveId } = await newCourse();
+    const { items, correctOptionId } = questions(objectiveId);
+    const pre = await published(course.id, 'COURSE_PRE', [...items, descriptive(objectiveId)]);
+    const learner = await newLearner(course.id);
+    const { attempt } = await startOk(learner, pre.id);
+    const [choice, tf, text] = attempt.items;
+    if (choice === undefined || tf === undefined || text === undefined) throw new Error('items');
+    await ok(
+      save(learner, attempt.id, choice.id, { type: 'SINGLE_CHOICE', optionId: correctOptionId }),
+    );
+    await ok(save(learner, attempt.id, tf.id, { type: 'TRUE_FALSE', value: false }));
+    await ok(
+      save(learner, attempt.id, text.id, { type: 'DESCRIPTIVE', text: 'Front and back exits' }),
+    );
+    const submitted = await ok<LearnerAssessment>(submit(learner, attempt.id));
+    expect(submitted.latest).toMatchObject({ status: 'PENDING_REVIEW', result: null });
+
+    const queue = await ok<GradingQueueResponse>(admin.as('GET', '/api/v1/admin/grading'));
+    expect(queue.items.map((q) => q.attemptId)).toEqual([attempt.id]);
+    const review = await ok<AdminAttempt>(admin.as('GET', `/api/v1/admin/attempts/${attempt.id}`));
+    expect(review.items.map((i) => i.grade?.method ?? null)).toEqual(['AUTO', 'AUTO', null]);
+    expect(review.items[2]?.question).toMatchObject({ rubric: 'Names both exits.' });
+
+    const grade = (grades: object[]) =>
+      admin.as('POST', `/api/v1/admin/attempts/${attempt.id}/grades`, { grades });
+    const tooMany = await grade([{ itemId: text.id, awardedMarks: 5 }]);
+    expect(tooMany.statusCode).toBe(422);
+    expect((JSON.parse(tooMany.body) as ProblemDetails).errors?.map((e) => e.path)).toEqual([
+      '/grades/0/awardedMarks',
+    ]);
+    expect((await grade([{ itemId: choice.id, awardedMarks: 0 }])).statusCode).toBe(422);
+
+    const graded = await ok<AdminAttempt>(
+      grade([{ itemId: text.id, awardedMarks: 3, comment: 'Missing the assembly point' }]),
+    );
+    expect(graded.status).toBe('GRADED');
+    expect(graded.result).toMatchObject({
+      marks: 6,
+      maxMarks: 7,
+      percentage: '85.71',
+      passed: true,
+    });
+    expect(graded.result?.releasedAt).not.toBeNull();
+    expect(graded.items[2]?.grade).toMatchObject({ method: 'MANUAL', graderName: admin.user.name });
+    expect((await grade([{ itemId: text.id, awardedMarks: 4 }])).statusCode).toBe(409);
+    expect(
+      (await ok<GradingQueueResponse>(admin.as('GET', '/api/v1/admin/grading'))).items,
+    ).toEqual([]);
+
+    const mine = await ok<LearnerAssessment>(
+      learner.as('GET', `/api/v1/learner/assessments/${pre.id}`),
+    );
+    expect(mine.latest?.result).toEqual({
+      marks: 6,
+      maxMarks: 7,
+      percentage: '85.71',
+      passed: true,
+    });
+    expect(await auditCount('attempt.graded')).toBe(1);
+  });
+
+  it('holds results of HELD_UNTIL_RELEASED versions until an Admin releases them', async () => {
+    const { course, objectiveId } = await newCourse();
+    const pre = await published(course.id, 'COURSE_PRE', questions(objectiveId).items, {
+      held: true,
+    });
+    const learner = await newLearner(course.id);
+    const done = await submitBlank(learner, pre.id);
+    expect(done.latest).toMatchObject({ status: 'GRADED', result: null });
+    const attemptId = done.latest?.id ?? '';
+
+    const before = await ok<AdminAttempt>(admin.as('GET', `/api/v1/admin/attempts/${attemptId}`));
+    expect(before.result).toMatchObject({ marks: 0, percentage: '0.00', releasedAt: null });
+    const released = await ok<AdminAttempt>(
+      admin.as('POST', `/api/v1/admin/attempts/${attemptId}/release`),
+    );
+    expect(released.result?.releasedAt).not.toBeNull();
+    await ok(admin.as('POST', `/api/v1/admin/attempts/${attemptId}/release`));
+    expect(await auditCount('attempt.result-released')).toBe(1);
+
+    const mine = await ok<LearnerAssessment>(
+      learner.as('GET', `/api/v1/learner/assessments/${pre.id}`),
+    );
+    expect(mine.latest?.result).toMatchObject({ marks: 0, passed: false });
+  });
+
+  it('allows exactly one more attempt per grant, and attempts keep their version', async () => {
+    const { course, objectiveId } = await newCourse();
+    const pre = await published(course.id, 'COURSE_PRE', questions(objectiveId).items);
+    const learner = await newLearner(course.id);
+    const list = () =>
+      ok<AssessmentAttemptsResponse>(
+        admin.as('GET', `/api/v1/admin/assessments/${pre.id}/attempts`),
+      );
+    const grant = () =>
+      admin.as('POST', `/api/v1/admin/assessments/${pre.id}/attempt-grants`, {
+        enrolmentId: learner.enrolmentId,
+      });
+
+    const { attempt } = await startOk(learner, pre.id);
+    expect((await list()).items[0]?.canGrantAttempt).toBe(false);
+    const early = await grant();
+    expect([early.statusCode, code(early.body)]).toEqual([409, 'attempt-available']);
+    await ok(submit(learner, attempt.id));
+    expect((await list()).items[0]).toMatchObject({ versionNo: 1, canGrantAttempt: true });
+
+    // A new version is published; the first attempt stays on version 1.
+    await ok(admin.as('POST', `/api/v1/admin/assessments/${pre.id}/versions`));
+    await ok(admin.as('POST', `/api/v1/admin/assessments/${pre.id}/publish`));
+
+    const granted = await ok<AssessmentAttemptsResponse>(grant());
+    expect(granted.items[0]?.canGrantAttempt).toBe(false);
+    expect((await grant()).statusCode).toBe(409);
+    expect(await auditCount('attempt.granted')).toBe(1);
+
+    const second = await startOk(learner, pre.id);
+    expect(second.view).toMatchObject({ attemptsAllowed: 2, attemptsUsed: 2 });
+    expect(second.attempt.attemptNo).toBe(2);
+    await ok(submit(learner, second.attempt.id));
+    expect((await list()).items.map((i) => [i.attemptNo, i.versionNo])).toEqual([
+      [2, 2],
+      [1, 1],
+    ]);
+    const third = await start(learner, pre.id);
+    expect(code(third.body)).toBe('no-attempts-left');
+  });
+
+  it('keeps the role boundary', async () => {
+    const { course, objectiveId } = await newCourse();
+    const pre = await published(course.id, 'COURSE_PRE', questions(objectiveId).items);
+    const learner = await newLearner(course.id);
+    const { attempt } = await startOk(learner, pre.id);
+
+    for (const [method, url] of [
+      ['GET', '/api/v1/admin/grading'],
+      ['GET', `/api/v1/admin/attempts/${attempt.id}`],
+      ['POST', `/api/v1/admin/attempts/${attempt.id}/release`],
+      ['GET', `/api/v1/admin/assessments/${pre.id}/attempts`],
+    ] as const) {
+      expect((await learner.as(method, url)).statusCode, url).toBe(403);
+    }
+    expect((await admin.as('GET', `/api/v1/learner/assessments/${pre.id}`)).statusCode).toBe(403);
+    expect((await call('GET', `/api/v1/learner/assessments/${pre.id}`)).statusCode).toBe(401);
+    const stranger = await signedIn('LEARNER');
+    expect((await stranger.as('GET', `/api/v1/learner/assessments/${pre.id}`)).statusCode).toBe(
+      404,
+    );
+  });
+});
+
+describe('time limits (D-03 revised)', () => {
+  /** Moves only the application's clock forward; the database clock is not involved. */
+  const travel = (ms: number) => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(Date.now() + ms);
+  };
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+  const attemptRow = async (id: string) => {
+    const [row] = await database.db.select().from(attempts).where(eq(attempts.id, id));
+    if (row === undefined) throw new Error('no attempt');
+    return row;
+  };
+
+  it('sets a deadline at start and submits the saved answers when time runs out', async () => {
+    const { course, objectiveId } = await newCourse();
+    const { items, correctOptionId } = questions(objectiveId);
+    const pre = await published(course.id, 'COURSE_PRE', items, { minutes: 1 });
+    const learner = await newLearner(course.id);
+
+    const { view, attempt } = await startOk(learner, pre.id);
+    expect(view.timeLimitMinutes).toBe(1);
+    expect(attempt.secondsLeft).toBeGreaterThan(50);
+    expect(attempt.secondsLeft).toBeLessThanOrEqual(60);
+    const row = await attemptRow(attempt.id);
+    expect(row.deadlineAt?.toISOString()).toBe(attempt.deadlineAt);
+    const [choice, tf] = attempt.items;
+    if (choice === undefined || tf === undefined) throw new Error('items missing');
+    await ok(
+      save(learner, attempt.id, choice.id, { type: 'SINGLE_CHOICE', optionId: correctOptionId }),
+    );
+
+    // An answer arriving within the grace period after the deadline is still taken.
+    travel(70_000);
+    await ok(save(learner, attempt.id, tf.id, { type: 'TRUE_FALSE', value: true }));
+
+    vi.setSystemTime(Date.now() + 10_000);
+    const late = await save(learner, attempt.id, tf.id, { type: 'TRUE_FALSE', value: false });
+    expect([late.statusCode, code(late.body)]).toEqual([409, 'time-up']);
+    const done = await attemptRow(attempt.id);
+    expect(done.status).toBe('GRADED');
+    expect(done.submittedAt).toEqual(done.deadlineAt);
+    const [audit] = await database.db
+      .select()
+      .from(auditEvents)
+      .where(eq(auditEvents.action, 'attempt.expired'));
+    expect(audit).toMatchObject({ actorUserId: null, entityId: attempt.id });
+
+    // The answer saved in the grace period counts (wrong), the later one does not.
+    const mine = await ok<LearnerAssessment>(submit(learner, attempt.id));
+    expect(mine.latest?.result).toMatchObject({ marks: 2, maxMarks: 3 });
+    expect(await auditCount('attempt.submitted')).toBe(0);
+    const review = await ok<AdminAttempt>(admin.as('GET', `/api/v1/admin/attempts/${attempt.id}`));
+    expect(review).toMatchObject({ timedOut: true, timeLimitMinutes: 1 });
+  });
+
+  it('submits abandoned attempts in the sweep and before the learner’s pages load', async () => {
+    const { course, objectiveId } = await newCourse();
+    const pre = await published(course.id, 'COURSE_PRE', [descriptive(objectiveId)], {
+      minutes: 1,
+    });
+    const away = await newLearner(course.id);
+    const back = await newLearner(course.id);
+    const first = await startOk(away, pre.id);
+    await ok(
+      save(away, first.attempt.id, first.attempt.items[0]?.id ?? '', {
+        type: 'DESCRIPTIVE',
+        text: 'Front and back exits',
+      }),
+    );
+    const second = await startOk(back, pre.id);
+
+    travel(120_000);
+    // Opening the course submits the returning learner's attempt first.
+    const c = await ok<LearnerCourse>(back.as('GET', `/api/v1/learner/courses/${course.id}`));
+    expect(c.assessments[0]).toMatchObject({ state: 'DONE', latest: { status: 'GRADED' } });
+    expect((await attemptRow(second.attempt.id)).status).toBe('GRADED');
+
+    expect(await expireOverdue(database)).toBe(1);
+    expect(await expireOverdue(database)).toBe(0);
+    expect((await attemptRow(first.attempt.id)).status).toBe('PENDING_REVIEW');
+    const queue = await ok<GradingQueueResponse>(admin.as('GET', '/api/v1/admin/grading'));
+    expect(queue.items.map((q) => q.attemptId)).toEqual([first.attempt.id]);
+  });
+
+  it('leaves versions published before time limits untimed', async () => {
+    const { course, objectiveId } = await newCourse();
+    const pre = await published(course.id, 'COURSE_PRE', questions(objectiveId).items);
+    // Recreate a Sprint 4 version: its frozen policy has no time limit.
+    await owner.query('alter table assessment_versions disable trigger user');
+    try {
+      await owner.query(
+        `update assessment_versions set policy = jsonb_set(policy, '{timeLimitMinutes}', 'null')
+         where assessment_id = $1`,
+        [pre.id],
+      );
+    } finally {
+      await owner.query('alter table assessment_versions enable trigger user');
+    }
+    const learner = await newLearner(course.id);
+    const { view, attempt } = await startOk(learner, pre.id);
+    expect(view.timeLimitMinutes).toBeNull();
+    expect(attempt).toMatchObject({ deadlineAt: null, secondsLeft: null });
+    // Past the 30 minutes the version was published with, within the 60-minute session.
+    travel(45 * 60_000);
+    await ok(save(learner, attempt.id, attempt.items[0]?.id ?? '', null));
+  });
+});

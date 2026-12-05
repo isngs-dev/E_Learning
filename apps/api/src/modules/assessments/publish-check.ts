@@ -12,6 +12,7 @@ export interface CheckItem {
 
 export interface PublishCheck {
   passMarkPercent: number | null;
+  timeLimitMinutes: number | null;
   items: CheckItem[];
   objectives: Map<string, { statement: string; archived: boolean }>;
   moduleLive: boolean;
@@ -44,6 +45,9 @@ export function publishProblems(c: PublishCheck): FieldError[] {
   const problems: FieldError[] = [];
   if (c.passMarkPercent === null) {
     problems.push({ path: '/passMarkPercent', message: 'Set a pass mark.' });
+  }
+  if (c.timeLimitMinutes === null) {
+    problems.push({ path: '/timeLimitMinutes', message: 'Set a time limit.' });
   }
   if (c.items.length === 0) {
     problems.push({ path: '/items', message: 'Add at least one question.' });

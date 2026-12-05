@@ -43,6 +43,20 @@
       "when": 1796389147613,
       "tag": "0005_assessments",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796403543400,
+      "tag": "0006_attempts",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796407622215,
+      "tag": "0007_attempt_deadlines",
+      "breakpoints": true
     }
   ]
 }

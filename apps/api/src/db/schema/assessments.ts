@@ -114,6 +114,8 @@ export const assessmentVersions = pgTable(
   },
   (t) => [
     unique().on(t.assessmentId, t.versionNo),
+    // Target of the attempts composite foreign key (version must belong to the assessment).
+    unique('assessment_versions_id_assessment').on(t.id, t.assessmentId),
     check('pass_mark_range', sql`${t.passMarkPercent} between 1 and 100`),
     check(
       'published_has_publisher',

@@ -73,6 +73,19 @@ export const router = createBrowserRouter([
             }),
           },
           {
+            path: 'grading',
+            lazy: async () => ({
+              Component: (await import('../features/grading/GradingPage.tsx')).GradingPage,
+            }),
+          },
+          {
+            path: 'grading/:attemptId',
+            lazy: async () => ({
+              Component: (await import('../features/grading/AttemptReviewPage.tsx'))
+                .AttemptReviewPage,
+            }),
+          },
+          {
             path: 'users',
             lazy: async () => ({
               Component: (await import('../features/users/UsersPage.tsx')).UsersPage,
@@ -128,6 +141,13 @@ export const router = createBrowserRouter([
             lazy: async () => ({
               Component: (await import('../features/learning/LearnerCoursePage.tsx'))
                 .LearnerCoursePage,
+            }),
+          },
+          {
+            path: 'courses/:courseId/assessments/:assessmentId',
+            lazy: async () => ({
+              Component: (await import('../features/learning/LearnerAssessmentPage.tsx'))
+                .LearnerAssessmentPage,
             }),
           },
           {

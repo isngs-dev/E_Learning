@@ -5,3 +5,4 @@ export * from './users.ts';
 export * from './courses.ts';
 export * from './enrolments.ts';
 export * from './assessments.ts';
+export * from './attempts.ts';

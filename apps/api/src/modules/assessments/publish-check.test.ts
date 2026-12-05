@@ -24,6 +24,7 @@ const item = (
 
 const check = (over: Partial<PublishCheck>): PublishCheck => ({
   passMarkPercent: 60,
+  timeLimitMinutes: 30,
   items: [item(1, [A])],
   objectives,
   moduleLive: true,
@@ -39,11 +40,9 @@ describe('publishProblems', () => {
   });
 
   it('requires a pass mark, questions and a live module', () => {
-    expect(paths(check({ passMarkPercent: null, items: [], moduleLive: false }))).toEqual([
-      '/passMarkPercent',
-      '/items',
-      '/module',
-    ]);
+    expect(
+      paths(check({ passMarkPercent: null, timeLimitMinutes: null, items: [], moduleLive: false })),
+    ).toEqual(['/passMarkPercent', '/timeLimitMinutes', '/items', '/module']);
   });
 
   it('flags questions that use archived or unknown objectives', () => {

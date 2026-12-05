@@ -1,8 +1,9 @@
 import { EyeIcon, EyeSlashIcon, WarningCircleIcon } from '@phosphor-icons/react';
-import { useState } from 'react';
+import { useContext, useState } from 'react';
 import {
   TextField as AriaTextField,
   FieldError,
+  FieldErrorContext,
   Input,
   Label,
   TextArea,
@@ -13,6 +14,7 @@ import {
 } from 'react-aria-components';
 import styles from './Field.module.css';
 import { cx } from '../cx.ts';
+import { usePointerPressed } from '../usePointerPressed.ts';
 
 export interface TextFieldProps extends Omit<
   AriaTextFieldProps,
@@ -36,15 +38,38 @@ export function validationMessage(
   return validationErrors.join(' ');
 }
 
+function ErrorContent({ message }: { message: string }) {
+  return (
+    <>
+      <WarningCircleIcon aria-hidden="true" size={18} weight="bold" />
+      <span>{message}</span>
+    </>
+  );
+}
+
+/**
+ * The field's error, described by the field while it is invalid. When a correction clears the
+ * error on blur because a press elsewhere took focus (for example on the submit button), the
+ * line keeps its space, hidden, until the press is released, so the target does not move up
+ * under the pointer and lose the click.
+ */
 export function FieldErrorMessage({ label }: { label: string }) {
+  const validation = useContext(FieldErrorContext);
+  const message = validation?.isInvalid ? validationMessage(label, validation) : null;
+  const [shown, setShown] = useState(message);
+  const pressed = usePointerPressed(shown !== null);
+  if (message !== null ? message !== shown : shown !== null && !pressed) setShown(message);
+
+  if (message === null) {
+    return shown === null ? null : (
+      <div className={cx(styles.error, styles.errorHeld)} aria-hidden="true">
+        <ErrorContent message={shown} />
+      </div>
+    );
+  }
   return (
     <FieldError className={cx(styles.error)}>
-      {(validation) => (
-        <>
-          <WarningCircleIcon aria-hidden="true" size={18} weight="bold" />
-          <span>{validationMessage(label, validation)}</span>
-        </>
-      )}
+      <ErrorContent message={message} />
     </FieldError>
   );
 }

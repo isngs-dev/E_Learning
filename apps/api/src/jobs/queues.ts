@@ -6,6 +6,7 @@ export const QUEUES = {
   purgeExpired: 'maintenance.purge-expired',
   verifyUpload: 'courses.verify-upload',
   purgeUploads: 'courses.purge-abandoned-uploads',
+  expireAttempts: 'attempts.expire-overdue',
 } as const;
 
 export const QUEUE_OPTIONS: Record<(typeof QUEUES)[keyof typeof QUEUES], Omit<Queue, 'name'>> = {
@@ -13,6 +14,7 @@ export const QUEUE_OPTIONS: Record<(typeof QUEUES)[keyof typeof QUEUES], Omit<Qu
   [QUEUES.purgeExpired]: { retryLimit: 2, retryDelay: 60 },
   [QUEUES.verifyUpload]: { retryLimit: 5, retryDelay: 30, retryBackoff: true },
   [QUEUES.purgeUploads]: { retryLimit: 2, retryDelay: 60 },
+  [QUEUES.expireAttempts]: { retryLimit: 2, retryDelay: 30 },
 };
 
 export interface SendPasswordLinkJob {

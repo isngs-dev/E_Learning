@@ -1,5 +1,6 @@
 import {
   isPostStage,
+  MAX_TIME_LIMIT_MINUTES,
   PairingModeSchema,
   QUESTION_TYPES,
   type AdminAssessment,
@@ -36,9 +37,17 @@ import {
   type AssessmentAction,
 } from './api.ts';
 import styles from './Assessments.module.css';
-import { countsLabel, dateFormat, PAIRING_LABELS, STAGE_LABELS, VERSION_STATUS } from './labels.ts';
+import {
+  countsLabel,
+  dateFormat,
+  minutesLabel,
+  PAIRING_LABELS,
+  STAGE_LABELS,
+  VERSION_STATUS,
+} from './labels.ts';
 import { QuestionForm } from './QuestionDialog.tsx';
-import { AnswerKey, QuestionPreview } from './QuestionView.tsx';
+import { AnswerKey, QuestionInput } from './QuestionView.tsx';
+import { AttemptsSection } from '../grading/AttemptsSection.tsx';
 
 interface Notice {
   tone: 'success' | 'danger';
@@ -311,7 +320,7 @@ export function AssessmentBuilderPage() {
         </h2>
         {isDraft ? (
           <SettingsForm
-            key={`${working.id}-${String(working.passMarkPercent)}-${String(working.pairingMode)}`}
+            key={`${working.id}-${String(working.passMarkPercent)}-${String(working.pairingMode)}-${String(working.policy.timeLimitMinutes)}`}
             data={data}
             paired={paired}
             onSaved={(updated) => {
@@ -337,17 +346,24 @@ export function AssessmentBuilderPage() {
           <dt>Attempts</dt>
           <dd>One; an Admin can allow another. The latest graded attempt counts.</dd>
           <dt>Time limit</dt>
-          <dd>None</dd>
+          <dd>
+            {working.policy.timeLimitMinutes === null
+              ? 'None.'
+              : `${minutesLabel(working.policy.timeLimitMinutes)} from the start. When time is up, the learner’s saved answers are submitted.`}
+          </dd>
           <dt>Results</dt>
           <dd>
-            Shown to the learner after an Admin releases them. Correct answers are never shown.
+            {working.policy.resultRelease === 'AFTER_GRADING'
+              ? 'Shown to the learner as soon as every answer is graded.'
+              : 'Shown to the learner after an Admin releases each result.'}{' '}
+            Correct answers are never shown.
           </dd>
           <dt>Marking</dt>
           <dd>Automatic formats are all-or-nothing. No negative marking.</dd>
         </dl>
         <p className={styles.meta}>
-          Attempt, time-limit and result rules are fixed until the policy is decided. Each version
-          records the rules it was published with.
+          Each version keeps the rules it was published with. A blank descriptive answer scores 0;
+          other descriptive answers are graded by an Admin.
         </p>
       </section>
 
@@ -433,6 +449,10 @@ export function AssessmentBuilderPage() {
           </ol>
         )}
       </section>
+
+      {data.versions.some((v) => v.status !== 'DRAFT') && (
+        <AttemptsSection assessmentId={data.id} />
+      )}
 
       <section aria-labelledby="history-heading" className={styles.section}>
         <h2 id="history-heading" className={editor.sectionTitle}>
@@ -525,7 +545,7 @@ export function AssessmentBuilderPage() {
           <ol className={styles.preview}>
             {working.items.map((item, index) => (
               <li key={item.id}>
-                <QuestionPreview question={item.question} number={index + 1} marks={item.marks} />
+                <QuestionInput question={item.question} number={index + 1} marks={item.marks} />
               </li>
             ))}
           </ol>
@@ -592,6 +612,7 @@ function SettingsForm({
       updateDraftSettings(data.id, {
         passMarkPercent: values.passMarkPercent === '' ? null : Number(values.passMarkPercent),
         pairingMode,
+        timeLimitMinutes: values.timeLimitMinutes === '' ? null : Number(values.timeLimitMinutes),
       }),
     onSuccess: onSaved,
   });
@@ -617,6 +638,24 @@ function SettingsForm({
           description="A whole number from 1 to 100"
           defaultValue={
             data.working.passMarkPercent === null ? '' : String(data.working.passMarkPercent)
+          }
+        />
+        <TextField
+          label="Time limit (minutes)"
+          name="timeLimitMinutes"
+          type="number"
+          inputMode="numeric"
+          description="Whole minutes from 1 to 480. When time is up, saved answers are submitted."
+          validate={(value) =>
+            value === '' ||
+            (/^\d+$/.test(value) && Number(value) >= 1 && Number(value) <= MAX_TIME_LIMIT_MINUTES)
+              ? null
+              : 'Use whole minutes from 1 to 480 (8 hours).'
+          }
+          defaultValue={
+            data.working.policy.timeLimitMinutes === null
+              ? ''
+              : String(data.working.policy.timeLimitMinutes)
           }
         />
         {paired && (

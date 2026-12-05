@@ -15,7 +15,7 @@ export const JOB_SCHEMA = 'pgboss';
 const ROLE_NAME = /^[a-z_][a-z0-9_]{0,62}$/;
 
 /** Tables whose rows must never change once written (Security.md §6, §9). */
-const APPEND_ONLY_TABLES = ['audit_events'];
+const APPEND_ONLY_TABLES = ['audit_events', 'response_grades', 'attempt_grants'];
 
 export interface MigrationOptions {
   migratorUrl: string;

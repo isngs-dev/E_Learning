@@ -7,6 +7,7 @@ import { QUEUES, type SendPasswordLinkJob, type VerifyUploadJob } from './jobs/q
 import { loggerOptions } from './lib/logger.ts';
 import { createMailer } from './lib/mailer.ts';
 import { createStorage } from './lib/storage.ts';
+import { expireOverdue } from './modules/attempts/service.ts';
 import { purgeAbandonedUploads, verifyUpload } from './modules/courses/uploads.ts';
 import { purgeExpired, sendPasswordLink } from './modules/identity/jobs.ts';
 
@@ -63,6 +64,12 @@ try {
   });
   await boss.work(QUEUES.purgeUploads, () => purgeAbandonedUploads(uploadDeps));
   await boss.schedule(QUEUES.purgeUploads, '41 * * * *');
+  // Timed attempts whose learner left are submitted within about a minute of the deadline.
+  await boss.work(QUEUES.expireAttempts, async () => {
+    const expired = await expireOverdue(database);
+    if (expired > 0) logger.info({ expired }, 'timed-out attempts submitted');
+  });
+  await boss.schedule(QUEUES.expireAttempts, '* * * * *');
   logger.info('worker started');
 } catch (err) {
   logger.fatal({ err }, 'worker failed to start');

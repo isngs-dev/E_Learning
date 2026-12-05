@@ -273,6 +273,7 @@ async function draftProblems(
   }
   return publishProblems({
     passMarkPercent: draft.passMarkPercent,
+    timeLimitMinutes: draft.policy.timeLimitMinutes,
     items: items satisfies CheckItem[],
     objectives: new Map(
       objectives.map((o) => [o.id, { statement: o.statement, archived: o.archivedAt !== null }]),
@@ -547,12 +548,17 @@ export async function updateDraftSettings(
       : null;
     await db
       .update(assessmentVersions)
-      .set({ passMarkPercent: input.passMarkPercent, pairingMode })
+      .set({
+        passMarkPercent: input.passMarkPercent,
+        pairingMode,
+        policy: { ...draft.policy, timeLimitMinutes: input.timeLimitMinutes },
+      })
       .where(eq(assessmentVersions.id, draft.id));
     await audit(db, actor, a, 'assessment.settings_updated', {
       versionNo: draft.versionNo,
       passMarkPercent: input.passMarkPercent,
       pairingMode,
+      timeLimitMinutes: input.timeLimitMinutes,
     });
     return getAssessment(db, id);
   });
@@ -578,7 +584,8 @@ export async function createVersion(database: Database, actor: Actor, id: string
         versionNo: (last ?? 0) + 1,
         passMarkPercent: published.passMarkPercent,
         pairingMode: published.pairingMode,
-        policy: DEFAULT_POLICY,
+        // Current rules, keeping the time limit the Admin chose (null on older versions).
+        policy: { ...DEFAULT_POLICY, timeLimitMinutes: published.policy.timeLimitMinutes },
       })
       .returning();
     if (draft === undefined) throw new Error('insert failed');

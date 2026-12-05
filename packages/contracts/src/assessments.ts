@@ -135,15 +135,20 @@ export const isPostStage = (stage: AssessmentStage) =>
   stage === 'MODULE_POST' || stage === 'COURSE_POST';
 
 /**
- * Policy recorded on every version. D-02/D-03/D-04 are still open, so the proposed
- * defaults are fixed here and stored read-only (D-41); a decision changes new versions only.
+ * Policy recorded on every version and never rewritten (D-41). D-02, D-03 and D-04 were
+ * decided in Sprint 5; versions published before then keep `HELD_UNTIL_RELEASED`.
  */
+/** Longest time limit an Admin can set: 8 hours. */
+export const MAX_TIME_LIMIT_MINUTES = 480;
+
 export const AssessmentPolicySchema = z.object({
   attemptsAllowed: z.literal(1),
   adminMayGrantAttempt: z.literal(true),
   scoreOfRecord: z.literal('LATEST_GRADED'),
-  timeLimitMinutes: z.null(),
-  resultRelease: z.literal('HELD_UNTIL_RELEASED'),
+  /** Whole minutes from the start of an attempt; null on versions published before limits. */
+  timeLimitMinutes: z.number().int().min(1).max(MAX_TIME_LIMIT_MINUTES).nullable(),
+  /** Held: an Admin releases each result. After grading: shown once fully graded (D-04). */
+  resultRelease: z.enum(['HELD_UNTIL_RELEASED', 'AFTER_GRADING']),
   showCorrectAnswers: z.literal(false),
   negativeMarking: z.literal(false),
   partialCredit: z.literal(false),
@@ -155,7 +160,7 @@ export const DEFAULT_POLICY: AssessmentPolicy = {
   adminMayGrantAttempt: true,
   scoreOfRecord: 'LATEST_GRADED',
   timeLimitMinutes: null,
-  resultRelease: 'HELD_UNTIL_RELEASED',
+  resultRelease: 'AFTER_GRADING',
   showCorrectAnswers: false,
   negativeMarking: false,
   partialCredit: false,
@@ -184,6 +189,13 @@ export const DraftSettingsRequestSchema = z.object({
     .nullable(),
   /** Only for post-assessments; ignored otherwise. */
   pairingMode: PairingModeSchema.nullable(),
+  /** Required before publishing (D-03 revised). */
+  timeLimitMinutes: z
+    .number()
+    .int('Use whole minutes')
+    .min(1, 'Use at least 1 minute')
+    .max(MAX_TIME_LIMIT_MINUTES, 'Use at most 480 minutes (8 hours)')
+    .nullable(),
 });
 
 export const VersionSummarySchema = z.object({

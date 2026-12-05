@@ -42,3 +42,14 @@ export const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'mediu
 export function countsLabel(questions: number, marks: number): string {
   return `${questions} ${questions === 1 ? 'question' : 'questions'} · ${marks} ${marks === 1 ? 'mark' : 'marks'}`;
 }
+
+/** "45 minutes", "1 hour 30 minutes" */
+export function minutesLabel(minutes: number): string {
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  const part = (n: number, unit: string) => `${String(n)} ${unit}${n === 1 ? '' : 's'}`;
+  return [
+    ...(h > 0 ? [part(h, 'hour')] : []),
+    ...(m > 0 || h === 0 ? [part(m, 'minute')] : []),
+  ].join(' ');
+}
