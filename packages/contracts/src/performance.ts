@@ -15,6 +15,8 @@ const score = z.object({
 
 export const ResultFigureSchema = z.object({
   assessmentId: z.uuid(),
+  /** The latest graded attempt, which this result comes from. */
+  attemptId: z.uuid(),
   title: z.string(),
   stage: AssessmentStageSchema,
   moduleId: z.uuid().nullable(),

@@ -12,6 +12,7 @@ import { ApiError } from '../../lib/api-client.ts';
 import { ruleText, STAGE_LABELS } from '../assessments/labels.ts';
 import editor from '../courses/CourseEditor.module.css';
 import { ENROLMENT_STATUS } from '../enrolments/labels.ts';
+import { AiAnalysisSection } from './AiAnalysisSection.tsx';
 import { learnerPerformanceQuery } from './api.ts';
 import { metText, orDash, pointsText, STRENGTH } from './labels.ts';
 import styles from './Performance.module.css';
@@ -252,6 +253,8 @@ export function LearnerPerformancePage() {
           </Table>
         </section>
       )}
+
+      <AiAnalysisSection enrolmentId={data.enrolmentId} hasResults={data.results.length > 0} />
     </div>
   );
 }

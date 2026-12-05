@@ -7,6 +7,7 @@ export const QUEUES = {
   verifyUpload: 'courses.verify-upload',
   purgeUploads: 'courses.purge-abandoned-uploads',
   expireAttempts: 'attempts.expire-overdue',
+  aiAnalyse: 'ai.analyse',
 } as const;
 
 export const QUEUE_OPTIONS: Record<(typeof QUEUES)[keyof typeof QUEUES], Omit<Queue, 'name'>> = {
@@ -15,6 +16,8 @@ export const QUEUE_OPTIONS: Record<(typeof QUEUES)[keyof typeof QUEUES], Omit<Qu
   [QUEUES.verifyUpload]: { retryLimit: 5, retryDelay: 30, retryBackoff: true },
   [QUEUES.purgeUploads]: { retryLimit: 2, retryDelay: 60 },
   [QUEUES.expireAttempts]: { retryLimit: 2, retryDelay: 30 },
+  // One retry only for a crashed worker: provider failures are stored, not thrown.
+  [QUEUES.aiAnalyse]: { retryLimit: 1, retryDelay: 60 },
 };
 
 export interface SendPasswordLinkJob {
@@ -24,4 +27,8 @@ export interface SendPasswordLinkJob {
 
 export interface VerifyUploadJob {
   fileId: string;
+}
+
+export interface AiAnalyseJob {
+  analysisId: string;
 }

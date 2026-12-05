@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { LearnerAssessmentSummarySchema } from './attempts.ts';
+import { LearnerInsightSchema } from './ai.ts';
 
 const MIB = 1_048_576;
 
@@ -215,6 +216,8 @@ export const LearnerCourseSchema = LearnerCourseSummarySchema.extend({
   ),
   assessments: z.array(LearnerAssessmentSummarySchema),
   progress: ProgressSchema,
+  /** The latest AI analysis an Admin approved (D-05); advisory only. */
+  insight: LearnerInsightSchema.nullable(),
 });
 
 export type CourseInput = z.input<typeof CourseInputSchema>;

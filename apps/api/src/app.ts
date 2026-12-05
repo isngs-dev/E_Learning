@@ -16,6 +16,7 @@ import { attemptRoutes } from './modules/attempts/routes.ts';
 import { performanceRoutes } from './modules/performance/routes.ts';
 import { enrolmentRoutes } from './modules/enrolments/routes.ts';
 import { healthRoutes } from './modules/health/routes.ts';
+import { aiRoutes } from './modules/ai/routes.ts';
 import { registerAccessControl } from './modules/identity/access.ts';
 import { createAuth } from './modules/identity/auth.ts';
 import { identityRoutes } from './modules/identity/routes.ts';
@@ -70,6 +71,11 @@ export async function buildApp({ config, database, jobs }: AppDependencies) {
   await app.register(assessmentRoutes, { database });
   await app.register(attemptRoutes, { database });
   await app.register(performanceRoutes, { database });
+  await app.register(aiRoutes, {
+    database,
+    jobs,
+    settings: { enabled: config.AI_ENABLED, monthlyBudgetUsd: config.AI_MONTHLY_BUDGET_USD },
+  });
 
   const webDistDir = config.WEB_DIST_DIR;
   if (webDistDir !== undefined) {

@@ -1,0 +1,70 @@
+import type { AiInsight } from '@elearning/contracts';
+import { sql } from 'drizzle-orm';
+import {
+  index,
+  integer,
+  jsonb,
+  pgEnum,
+  pgTable,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+} from 'drizzle-orm/pg-core';
+import { enrolments } from './courses.ts';
+import { users } from './identity.ts';
+import { primaryId } from './types.ts';
+
+export const aiAnalysisStatus = pgEnum('ai_analysis_status', [
+  'PENDING',
+  'PENDING_REVIEW',
+  'APPROVED',
+  'REJECTED',
+  'FAILED',
+]);
+
+export const aiFailure = pgEnum('ai_failure', [
+  'UNAVAILABLE',
+  'REFUSED',
+  'INVALID_OUTPUT',
+  'BUDGET',
+  'NOTHING_TO_ANALYSE',
+]);
+
+/**
+ * AI analyses of one learner's results in a course (Sprint 7, ADR 0007). Advisory only: the
+ * AI module writes this table and nothing else. Prompts are not stored, only their hash.
+ */
+export const aiAnalyses = pgTable(
+  'ai_analyses',
+  {
+    id: primaryId(),
+    enrolmentId: uuid()
+      .notNull()
+      .references(() => enrolments.id, { onDelete: 'restrict' }),
+    status: aiAnalysisStatus().notNull().default('PENDING'),
+    requestedBy: uuid().references(() => users.id, { onDelete: 'restrict' }),
+    requestedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    completedAt: timestamp({ withTimezone: true }),
+    reviewedBy: uuid().references(() => users.id, { onDelete: 'restrict' }),
+    reviewedAt: timestamp({ withTimezone: true }),
+    failure: aiFailure(),
+    model: text(),
+    promptVersion: text(),
+    /** SHA-256 of the data sent, for provenance without keeping learner text twice. */
+    inputHash: text(),
+    inputTokens: integer().notNull().default(0),
+    outputTokens: integer().notNull().default(0),
+    /** Estimated cost in millionths of a US dollar. */
+    costMicroUsd: integer().notNull().default(0),
+    insight: jsonb().$type<AiInsight>(),
+  },
+  (t) => [
+    index().on(t.enrolmentId, t.requestedAt),
+    index().on(t.requestedAt),
+    // One analysis in preparation per learner and course.
+    uniqueIndex('ai_analyses_one_pending')
+      .on(t.enrolmentId)
+      .where(sql`${t.status} = 'PENDING'`),
+  ],
+);

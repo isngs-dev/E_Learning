@@ -64,6 +64,13 @@
       "when": 1796447966470,
       "tag": "0008_resource_completions",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796456246363,
+      "tag": "0009_ai_analyses",
+      "breakpoints": true
     }
   ]
 }

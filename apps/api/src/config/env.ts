@@ -20,6 +20,10 @@ const BaseSchema = z.object({
   STORAGE_BUCKET: z.string().regex(/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/),
   STORAGE_ACCESS_KEY_ID: z.string().min(1),
   STORAGE_SECRET_ACCESS_KEY: z.string().min(1),
+  /** AI analysis (ADR 0007). Off until the provider's terms and the budget are approved. */
+  AI_ENABLED: booleanString,
+  /** Monthly cap on estimated AI cost, in US dollars, for this environment. */
+  AI_MONTHLY_BUDGET_USD: z.coerce.number().min(0).max(100_000).default(50),
 });
 
 const ApiSchema = BaseSchema.extend({
@@ -42,6 +46,12 @@ const WorkerSchema = BaseSchema.extend({
   SMTP_PASSWORD: z.string().min(1).optional(),
   /** Sender, e.g. "Learning Platform <no-reply@example.com>". */
   EMAIL_FROM: z.string().min(3),
+  /** Model for AI analysis; only models with known prices, so the budget can be enforced. */
+  AI_MODEL: z
+    .enum(['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5'])
+    .default('claude-haiku-5-5'),
+  /** Anthropic API key (secret). When unset, the SDK's own credential lookup is used. */
+  ANTHROPIC_API_KEY: z.string().min(1).optional(),
 });
 
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);

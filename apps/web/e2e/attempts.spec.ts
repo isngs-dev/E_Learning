@@ -444,8 +444,48 @@ test.describe('progress and performance', () => {
     const rules = page.getByRole('region', { name: 'Benchmarks and KRAs for this learner' });
     await expect(rules).toContainText('Post-assessment score ≥ 50% · Whole course');
     await expect(rules).toContainText('Met');
+    // AI is switched off in this environment (S7.5): the reason is shown and nothing is sent.
+    const ai = page.getByRole('region', { name: 'AI analysis' });
+    await expect(ai).toContainText('AI analysis is switched off for this environment.');
+    await expect(ai.getByRole('button', { name: 'Generate AI analysis' })).toBeDisabled();
+    await expect(ai).toContainText('No analysis yet.');
     await expectNoAccessibilityViolations(page);
     await expectNoHorizontalScroll(page);
+    await l.reload();
+    await expect(progress).toBeVisible();
+    await expect(l.getByRole('heading', { name: 'Study suggestions' })).toHaveCount(0);
+
+    // A finished analysis as the worker stores it (no provider is called in E2E); D-05 review.
+    const enrolmentId = new URL(page.url()).pathname.split('/').at(-1) ?? '';
+    await sql(
+      `insert into ai_analyses (enrolment_id, status, completed_at, model, prompt_version, insight)
+       values ($1, 'PENDING_REVIEW', now(), 'claude-haiku-5-5', 'v1', $2)`,
+      [
+        enrolmentId,
+        JSON.stringify({
+          summary: 'You chose the right extinguisher every time.',
+          strengths: ['Choosing extinguishers'],
+          weaknesses: [],
+          recommendations: ['Revisit the warden duties notes'],
+        }),
+      ],
+    );
+    await page.reload();
+    await expect(ai).toContainText('Waiting for your review');
+    await expect(ai).toContainText('You chose the right extinguisher every time.');
+    await expectNoAccessibilityViolations(page);
+    await expectNoHorizontalScroll(page);
+    await ai.getByRole('button', { name: 'Approve' }).click();
+    await expect(
+      page.getByText('Approved. The learner can now see it on their course page.'),
+    ).toBeVisible();
+    await expect(ai).toContainText('The learner can see it.');
+    await l.reload();
+    const suggestions = l.getByRole('region', { name: 'Study suggestions' });
+    await expect(suggestions).toContainText('checked by an administrator');
+    await expect(suggestions).toContainText('Revisit the warden duties notes');
+    await expectNoAccessibilityViolations(l);
+    await expectNoHorizontalScroll(l);
     await learner.context.close();
   });
 });

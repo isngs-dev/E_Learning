@@ -378,6 +378,7 @@ function figuresFor(facts: Facts, e: EnrolmentFacts): LearnerPerformance {
       : [
           {
             assessmentId: a.id,
+            attemptId: r.attemptId,
             title: a.title,
             stage: a.stage,
             moduleId: a.moduleId,

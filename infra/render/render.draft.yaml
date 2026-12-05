@@ -39,6 +39,13 @@ envVarGroups:
       # DATABASE_RUNTIME_ROLE (once the runtime role exists)
       # SMTP_PASSWORD (SendGrid API key with Mail Send permission only)
       # STORAGE_ACCESS_KEY_ID, STORAGE_SECRET_ACCESS_KEY (Spaces key limited to this bucket)
+      - key: AI_ENABLED
+        value: 'false' # true only after D-19 data-processing terms are accepted
+      - key: AI_MODEL
+        value: claude-haiku-5-5
+      - key: AI_MONTHLY_BUDGET_USD
+        value: '50'
+      # ANTHROPIC_API_KEY (secret, set in the dashboard; used by the worker only)
 
 services:
   - type: web

@@ -14,6 +14,7 @@ import { AppError } from '../../lib/errors.ts';
 import type { Storage } from '../../lib/storage.ts';
 import { courseProgress } from '../attempts/service.ts';
 import { learnerProgress } from '../performance/service.ts';
+import { learnerInsight } from '../ai/service.ts';
 
 const NOT_FOUND = new AppError(404, 'not-found', 'This item does not exist.');
 const READ_ONLY = new AppError(
@@ -243,6 +244,7 @@ export async function getLearnerCourse(
     ...course,
     enrolledAt: course.enrolledAt.toISOString(),
     progress: done.course,
+    insight: await learnerInsight(db, enrolmentId),
     assessments: progress.assessments.map((a) => a.summary),
     modules: moduleRows.map((m) => {
       const lockedReason = progress.moduleLocks.get(m.id) ?? null;

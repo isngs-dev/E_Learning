@@ -7,3 +7,4 @@ export * from './enrolments.ts';
 export * from './assessments.ts';
 export * from './attempts.ts';
 export * from './performance.ts';
+export * from './ai.ts';

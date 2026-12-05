@@ -17,6 +17,7 @@ import { StatusLabel } from '../../design-system/components/StatusLabel.tsx';
 import { ApiError } from '../../lib/api-client.ts';
 import { STAGE_LABELS } from '../assessments/labels.ts';
 import { formatBytes, KIND_LABELS } from '../courses/labels.ts';
+import { InsightView } from '../performance/InsightView.tsx';
 import { learnerFileUrl, myCourseQuery, setResourceCompleted } from './api.ts';
 import { assessmentStatus, resultText } from './labels.ts';
 import styles from './Learning.module.css';
@@ -289,6 +290,19 @@ export function LearnerCoursePage() {
           <p className={styles.muted}>
             Mark materials as completed when you have studied them. Submitted assessments count too.
           </p>
+        </section>
+      )}
+      {data.insight !== null && (
+        <section className={styles.panel} aria-labelledby="insight-heading">
+          <h2 id="insight-heading" className={styles.progressLabel}>
+            Study suggestions
+          </h2>
+          <p className={styles.meta}>
+            Written by AI from your graded answers and checked by an administrator on{' '}
+            {dateFormat.format(new Date(data.insight.approvedAt))}. Suggestions only: they do not
+            change your marks or results.
+          </p>
+          <InsightView insight={data.insight} />
         </section>
       )}
       {data.summary !== '' && <p className={styles.lead}>{data.summary}</p>}

@@ -3,10 +3,17 @@ import { pino } from 'pino';
 import { loadWorkerConfig } from './config/env.ts';
 import { createDatabase } from './db/client.ts';
 import { JOB_SCHEMA } from './db/migrate.ts';
-import { QUEUES, type SendPasswordLinkJob, type VerifyUploadJob } from './jobs/queues.ts';
+import {
+  type AiAnalyseJob,
+  QUEUES,
+  type SendPasswordLinkJob,
+  type VerifyUploadJob,
+} from './jobs/queues.ts';
 import { loggerOptions } from './lib/logger.ts';
 import { createMailer } from './lib/mailer.ts';
 import { createStorage } from './lib/storage.ts';
+import { anthropicProvider } from './modules/ai/provider.ts';
+import { runAnalysis } from './modules/ai/service.ts';
 import { expireOverdue } from './modules/attempts/service.ts';
 import { purgeAbandonedUploads, verifyUpload } from './modules/courses/uploads.ts';
 import { purgeExpired, sendPasswordLink } from './modules/identity/jobs.ts';
@@ -70,6 +77,16 @@ try {
     if (expired > 0) logger.info({ expired }, 'timed-out attempts submitted');
   });
   await boss.schedule(QUEUES.expireAttempts, '* * * * *');
+  // AI analysis (ADR 0007). With AI_ENABLED false, queued analyses are stored as unavailable.
+  const aiDeps = {
+    database,
+    provider: anthropicProvider(config.AI_MODEL, config.ANTHROPIC_API_KEY),
+    settings: { enabled: config.AI_ENABLED, monthlyBudgetUsd: config.AI_MONTHLY_BUDGET_USD },
+    logger,
+  };
+  await boss.work<AiAnalyseJob>(QUEUES.aiAnalyse, async ([job]) => {
+    if (job) await runAnalysis(aiDeps, job.data);
+  });
   logger.info('worker started');
 } catch (err) {
   logger.fatal({ err }, 'worker failed to start');

@@ -19,6 +19,7 @@
     "storage:setup:prod": "node dist/cli/storage-setup.js"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "1.17.0",
     "@aws-sdk/client-s3": "3.1184.0",
     "@aws-sdk/s3-request-presigner": "3.1184.0",
     "@fastify/helmet": "13.2.0",
