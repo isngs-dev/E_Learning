@@ -12,6 +12,7 @@ import { fileObjects, learningResources, modules, topics } from '../../db/schema
 import type { JobQueue } from '../../jobs/queue.ts';
 import { QUEUES, type VerifyUploadJob } from '../../jobs/queues.ts';
 import { AppError } from '../../lib/errors.ts';
+import type { Scanner } from '../../lib/malware-scan.ts';
 import type { Storage } from '../../lib/storage.ts';
 import { recordAudit } from '../audit/record.ts';
 import { checkSignature } from './file-signature.ts';
@@ -169,13 +170,17 @@ export interface UploadJobDeps {
   logger: Pick<Logger, 'info' | 'warn'>;
 }
 
+export const MALWARE_MESSAGE =
+  'This file was rejected because the malware scan found a threat. It has been deleted.';
+
 /**
- * Worker: checks the stored size and the file signature, then promotes the file to
- * the content area (AVAILABLE) or deletes it (REJECTED, with a reason for the Admin).
- * Storage errors throw so the job is retried.
+ * Worker: checks the stored size, the file signature and the malware scan, then promotes
+ * the file to the content area (AVAILABLE) or deletes it (REJECTED, with a reason for the
+ * Admin). Storage and scanner errors throw so the job is retried; the file stays
+ * quarantined meanwhile (fails closed).
  */
 export async function verifyUpload(
-  { database, storage, logger }: UploadJobDeps,
+  { database, storage, logger, scan }: UploadJobDeps & { scan: Scanner },
   job: VerifyUploadJob,
 ) {
   const [file] = await database.db
@@ -207,10 +212,17 @@ export async function verifyUpload(
   } else if (size !== file.sizeBytes || size > FILE_TYPES[ext].maxBytes) {
     reason = 'The uploaded file is not the size that was declared. Upload it again.';
   } else {
-    const result = await checkSignature(ext, size, (start, end) =>
-      storage.readRange('quarantine', file.storageKey, start, end),
-    );
+    const read = (start: number, end: number) =>
+      storage.readRange('quarantine', file.storageKey, start, end);
+    const result = await checkSignature(ext, size, read);
     if (!result.ok) reason = result.reason;
+    else {
+      const verdict = await scan(read, size);
+      if (!verdict.clean) {
+        reason = MALWARE_MESSAGE;
+        logger.warn({ fileId: file.id, signature: verdict.signature }, 'malware found in upload');
+      }
+    }
   }
 
   if (reason === null) {

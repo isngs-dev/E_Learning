@@ -9,12 +9,20 @@ import {
   ADMIN_CREDENTIALS,
   ADMIN_STATE,
   createLearner,
+  ORIGIN_HEADER,
+  setPasswordFromLink,
   strongPassword,
+  totp,
+  uniqueEmail,
   waitForPasswordLink,
 } from './support.ts';
 
 const admin = () =>
-  JSON.parse(readFileSync(ADMIN_CREDENTIALS, 'utf8')) as { email: string; password: string };
+  JSON.parse(readFileSync(ADMIN_CREDENTIALS, 'utf8')) as {
+    email: string;
+    password: string;
+    totpKey: string;
+  };
 
 test.describe('sign in', () => {
   test('meets WCAG 2.2 AA automated checks and fits the viewport', async ({ page }) => {
@@ -30,10 +38,20 @@ test.describe('sign in', () => {
   }) => {
     await page.goto('/admin/system-status');
     await expect(page).toHaveURL(/\/sign-in\?next=%2Fadmin%2Fsystem-status$/);
-    const { email, password } = admin();
+    const { email, password, totpKey } = admin();
     await page.getByLabel('Email address').fill(email);
     await page.getByLabel('Password', { exact: true }).fill(password);
     await page.getByRole('button', { name: 'Sign in' }).click();
+    // D-35: Admins enter a code from their authenticator app after the password.
+    await expect(
+      page.getByRole('heading', { level: 1, name: 'Enter your sign-in code' }),
+    ).toBeVisible();
+    await expectNoAccessibilityViolations(page);
+    await page.getByLabel('Code').fill(totp(totpKey) === '000000' ? '111111' : '000000');
+    await page.getByRole('button', { name: 'Continue' }).click();
+    await expect(page.getByRole('alert')).toHaveText('The code is incorrect or has expired.');
+    await page.getByLabel('Code').fill(totp(totpKey));
+    await page.getByRole('button', { name: 'Continue' }).click();
     await expect(page.getByRole('heading', { level: 1, name: 'System status' })).toBeVisible();
   });
 
@@ -55,7 +73,7 @@ test.describe('sign in', () => {
 
   test('works with the keyboard alone', async ({ page, isMobile }) => {
     test.skip(isMobile, 'keyboard journey is covered on desktop and tablet');
-    const { email, password } = admin();
+    const { email, password, totpKey } = admin();
     await page.goto('/sign-in');
     await expect(page.getByRole('heading', { level: 1, name: 'Sign in' })).toBeVisible();
     await page.keyboard.press('Tab');
@@ -67,7 +85,55 @@ test.describe('sign in', () => {
     await page.keyboard.press('Tab');
     await page.keyboard.type(password);
     await page.keyboard.press('Enter');
+    await expect(page.getByLabel('Code')).toBeFocused();
+    await page.keyboard.type(totp(totpKey));
+    await page.keyboard.press('Enter');
     await expect(page.getByRole('heading', { level: 1, name: 'Dashboard' })).toBeVisible();
+  });
+});
+
+test.describe('Admin two-step sign-in set-up (S9.1)', () => {
+  test.use({ storageState: ADMIN_STATE });
+
+  test('a new Admin must set up an authenticator app before Admin screens', async ({
+    page,
+    browser,
+  }, testInfo) => {
+    const email = uniqueEmail(testInfo, 'admin');
+    const password = strongPassword();
+    const invite = await page.request.post('/api/v1/admin/users', {
+      headers: ORIGIN_HEADER,
+      data: { name: 'Morgan Admin', email, role: 'ADMIN' },
+    });
+    expect(invite.status()).toBe(201);
+    await setPasswordFromLink(
+      page.request,
+      await waitForPasswordLink(page.request, email, /account/),
+      password,
+    );
+
+    const context = await browser.newContext({ storageState: { cookies: [], origins: [] } });
+    const newAdmin = await context.newPage();
+    await newAdmin.goto('/admin/users');
+    await newAdmin.getByLabel('Email address').fill(email);
+    await newAdmin.getByLabel('Password', { exact: true }).fill(password);
+    await newAdmin.getByRole('button', { name: 'Sign in' }).click();
+
+    const heading = newAdmin.getByRole('heading', { level: 1, name: 'Set up two-step sign-in' });
+    await expect(heading).toBeVisible();
+    await expect(newAdmin.getByRole('navigation', { name: 'Main' })).toHaveCount(0);
+    await newAdmin.getByLabel('Password', { exact: true }).fill(password);
+    await newAdmin.getByRole('button', { name: 'Continue' }).click();
+
+    const key = (await newAdmin.getByLabel('Set-up key').textContent()) ?? '';
+    await expect(
+      newAdmin.getByRole('list', { name: 'Recovery codes' }).getByRole('listitem'),
+    ).toHaveCount(10);
+    await expectNoAccessibilityViolations(newAdmin);
+    await newAdmin.getByLabel('6-digit code').fill(totp(key));
+    await newAdmin.getByRole('button', { name: 'Turn on two-step sign-in' }).click();
+    await expect(newAdmin.getByRole('heading', { level: 1, name: 'Users' })).toBeVisible();
+    await context.close();
   });
 });
 

@@ -36,6 +36,25 @@ services:
       - '127.0.0.1:${STORAGE_PORT:-58333}:8333'
     volumes:
       - storagedata:/data
+  # Malware scanner for uploads (D-37). Optional locally: start it with
+  # `docker compose -f infra/docker/compose.dev.yml --env-file .env --profile scan up -d clamav`
+  # and set MALWARE_SCAN=clamav. The first start downloads signatures (a few minutes).
+  clamav:
+    image: clamav/clamav:1.5
+    profiles: ['scan']
+    environment:
+      # Room for the largest upload (2 GiB video; ClamAV cannot scan 2 GiB or more, so the
+      # last MiB is over the limit). Anything over a limit is reported as
+      # found (AlertExceedsMax) and rejected, never passed unscanned.
+      CLAMD_CONF_StreamMaxLength: 2047M
+      CLAMD_CONF_MaxFileSize: 2047M
+      CLAMD_CONF_MaxScanSize: 2047M
+      CLAMD_CONF_AlertExceedsMax: 'yes'
+    ports:
+      - '127.0.0.1:${CLAMAV_PORT:-3310}:3310'
+    volumes:
+      - clamdata:/var/lib/clamav
 volumes:
   pgdata:
   storagedata:
+  clamdata:

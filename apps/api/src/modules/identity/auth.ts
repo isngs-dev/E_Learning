@@ -1,11 +1,12 @@
 import { betterAuth } from 'better-auth';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
+import { twoFactor } from 'better-auth/plugins/two-factor';
 import { APIError } from 'better-auth/api';
 import { eq } from 'drizzle-orm';
 import type { FastifyBaseLogger } from 'fastify';
 import type { AppConfig } from '../../config/env.ts';
 import type { Db } from '../../db/client.ts';
-import { accounts, sessions, users, verifications } from '../../db/schema/index.ts';
+import { accounts, sessions, twoFactors, users, verifications } from '../../db/schema/index.ts';
 import { hashPassword, verifyPassword } from './password-hashing.ts';
 import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from '@elearning/contracts';
 
@@ -15,6 +16,8 @@ export const SESSION_REFRESH_SECONDS = 5 * 60;
 export const SESSION_ABSOLUTE_MS = 12 * 60 * 60 * 1000;
 
 export const ACCOUNT_DEACTIVATED = 'ACCOUNT_DEACTIVATED';
+/** Name authenticator apps show next to the account. */
+export const TWO_FACTOR_ISSUER = 'E-Learning';
 
 interface AuthOptions {
   db: Db;
@@ -36,8 +39,23 @@ export function createAuth({ db, config, logger }: AuthOptions) {
     secret: config.AUTH_SECRET,
     database: drizzleAdapter(db, {
       provider: 'pg',
-      schema: { user: users, session: sessions, account: accounts, verification: verifications },
+      schema: {
+        user: users,
+        session: sessions,
+        account: accounts,
+        verification: verifications,
+        twoFactor: twoFactors,
+      },
     }),
+    // D-35: authenticator-app codes for Admins. Secrets and recovery codes are stored
+    // encrypted with AUTH_SECRET. Devices are never trusted: every sign-in asks for a code.
+    plugins: [
+      twoFactor({
+        issuer: TWO_FACTOR_ISSUER,
+        backupCodeOptions: { amount: 10, length: 10 },
+        accountLockout: { enabled: true, maxFailedAttempts: 10, durationSeconds: 15 * 60 },
+      }),
+    ],
     user: {
       additionalFields: {
         role: { type: 'string', input: false, required: true },

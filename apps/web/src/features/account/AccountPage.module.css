@@ -55,3 +55,26 @@
     align-items: baseline;
   }
 }
+
+.secret code,
+.codes code {
+  font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  font-size: var(--text-body);
+  letter-spacing: 0.05em;
+}
+
+.secret code {
+  overflow-wrap: anywhere;
+}
+
+.codes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr));
+  gap: var(--space-2) var(--space-4);
+  padding: 0;
+  list-style: none;
+}
+
+.copied {
+  margin-left: var(--space-3);
+}

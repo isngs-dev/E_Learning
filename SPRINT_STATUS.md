@@ -2,29 +2,37 @@
 
 ## Current sprint
 
-**Sprint 8: Dashboards, reporting and certificates** (branch `sprint-8/dashboards-certificates`). Status: **IMPLEMENTED, awaiting review.** Local exit gates below. Not yet committed or pushed; CI has not run on this sprint.
+**Sprint 9: Hardening and production readiness** (branch `sprint-9/hardening`). Status: **IMPLEMENTED, awaiting review.** Not yet committed or pushed; CI has not run on this sprint.
 
-Plan, stories and acceptance criteria: `docs/sprints/SPRINT_8_PLAN.md`. Decisions approved 2026-12-05:
+- **Plan, stories and acceptance criteria:** `docs/sprints/SPRINT_9_PLAN.md`.
+- **Evidence:** `docs/ops/PRODUCTION_READINESS.md`.
+- **Procedures:** `docs/ops/RUNBOOKS.md`.
 
-- D-07: the system issues a certificate automatically when every required resource is marked complete and the latest graded course post-assessment passed and was shown to the learner. An Admin may revoke one with a reason.
-- D-11: reports stay on-screen only (ADR 0010).
-- D-25: public verification shows reference, learner name, course title, issue date and status only.
-- Template: one neutral built-in design until branding (D-24) is supplied.
+Decisions answered 2026-12-05:
 
-Proposed, needs your confirmation: **D-46**, course completion on dashboards means a valid certificate. The enrolment status is not changed, because a completed enrolment would close the learner's remaining assessments.
+- **D-28:** hosting is not ready, so prepare locally. Staging, UAT and production wait.
+- **D-35:** an authenticator app is required for Admins.
+- **D-37:** ClamAV scans uploads.
+- **D-22:** provisional target of 200 concurrent users, p95 under 500 ms.
+
+**The platform is not ready for production.** It still needs the hosting decisions (D-28, D-29), staging and staging UAT, the Render services, and your explicit approval to deploy.
 
 ## Exit criteria
 
-| Criterion | State |
-| --- | --- |
-| Dashboard metrics reconcile with source records | Done: integration test compares every total with SQL counts and every course row with the course analytics page |
-| Certificates are issued only when configured criteria are met | Done: unit tests for every eligibility branch; integration tests for fail, held result, missing post-assessment, release, undo and redo; a database trigger blocks edits and deletes |
-| Learners cannot access another learner's report or certificate | Done: integration tests (other learner 404, signed-out 401, wrong role 403, results only through own enrolment) |
+| Criterion                                                    | State                                                                                                                                                                                              |
+| ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Admin accounts protected by a second factor                  | Done: integration and E2E tests; production refuses to turn it off                                                                                                                                 |
+| Uploads scanned before they become available, failing closed | Done locally: unit, integration, real ClamAV with EICAR, full E2E with ClamAV on                                                                                                                  |
+| Load measured at the provisional workload                    | Done locally. **Target only partly met:** p95 249 ms at about 18 requests/s, but p95 764 ms at about 58 requests/s, and one process saturates at about 70 requests/s. Admin dashboard p95 702 ms even at the light pace |
+| Security review with critical and high findings fixed        | Done: 1 high and 1 medium fixed (Admin MFA, scanning), 2 low fixed, 4 low accepted (documented)                                                                                                     |
+| Backup, restore, migration and rollback rehearsed            | Done locally on copies of the E2E database                                                                                                                                                          |
+| Runbooks, monitoring plan, readiness checklist               | Done; monitoring is configured when Render services exist                                                                                                                                          |
 
 ## Previous sprints
 
-- **Sprint 7: AI-assisted analysis.** CLOSED. Commit `df87989` on `main`, CI green (run 47498263568, 2026-12-05).
-- **Sprint 6: Progress, scoring and benchmarks.** CLOSED. Commit `4065e0b` on `main`, CI green (run 47492862500, 2026-12-05).
+- **Sprint 8: Dashboards, reporting and certificates.** CLOSED. Commit `38e165b` on `main`, CI green (run 47505345308, 2026-12-05).
+- **Sprint 7: AI-assisted analysis.** CLOSED. Commit `df87989` on `main`, CI green (run 47498263568).
+- **Sprint 6: Progress, scoring and benchmarks.** CLOSED. Commit `4065e0b`, CI green (run 47492862500).
 - **Sprint 5: Learner assessment experience.** CLOSED. Commit `a945b65`, CI green (run 47482602867).
 - **Sprint 4: Assessment authoring and configuration.** CLOSED. Commit `b38c311`, CI green.
 - **Sprint 3: Learner management and enrolment.** CLOSED. Commit `d06a232`, CI green.
@@ -33,72 +41,84 @@ Proposed, needs your confirmation: **D-46**, course completion on dashboards mea
 
 ## Stories
 
-| Story | State | Evidence |
-| --- | --- | --- |
-| S8.1 Admin dashboard | Done | `/admin/dashboard` (now the Admin home): totals for learners, courses, enrolments, certificates and grading; one row per published or deactivated course built from the course analytics summary, linking to course, batch and individual figures |
-| S8.2 Learner dashboard | Done | My courses shows progress, assessments open now and the certificate. The course page adds "Your results" (before/after and objective strengths) from released results only, and the certificate panel |
-| S8.3 Certificate issuance | Done | Checked after resource completion, full grading and result release, in the same transaction; once per enrolment; random reference; name and title kept as at issue; audited |
-| S8.4 Certificate access | Done | Learner downloads their own PDF; Admin sees, downloads and revokes (reason, audited, final); public `/verify` page with five fields, 30 checks a minute per address |
-| S8.5 Reports | Done (not built by decision) | D-11: on-screen only |
+| Story                       | State                                  | Evidence                                                                                                                                                                                                                                                                                         |
+| --------------------------- | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| S9.1 Admin two-step sign-in | Done (QR code pending, see risks)      | Better Auth two-factor plugin through our own routes. Admins without it see only the set-up screen, and the API refuses Admin routes. Set-up: password, key, 10 recovery codes, first code. Sign-in code step accepts a code or a recovery code. Limits and lock. `admin:reset-mfa` CLI. Every step audited |
+| S9.2 Malware scanning       | Done locally                           | `lib/malware-scan.ts` (clamd INSTREAM) in upload verification: infected means rejected and deleted; no verdict means retry and stay quarantined. Production worker refuses `MALWARE_SCAN=off`. Optional ClamAV service in the dev compose file; Render private service drafted                       |
+| S9.3 Load test              | Done locally; target partly met        | `infra/scripts/load-test.mjs`; results and analysis in PRODUCTION_READINESS.md §5                                                                                                                                                                                                                 |
+| S9.4 Security review        | Done                                   | PRODUCTION_READINESS.md §4: route inventory, findings and fixes                                                                                                                                                                                                                                   |
+| S9.5 Backup and rollback    | Done locally                           | `backup-db.sh`, `restore-db.sh`, `db-row-counts.sql`; rehearsal results in PRODUCTION_READINESS.md §6                                                                                                                                                                                             |
+| S9.6 Runbooks and checklist | Done                                   | RUNBOOKS.md (9 runbooks); monitoring plan and checklist in PRODUCTION_READINESS.md                                                                                                                                                                                                                |
 
 ## Tests and results (run 2026-12-05, local, Windows 11)
 
-| Command | Result |
-| --- | --- |
-| `npm run format:check` | PASS |
-| `npm run typecheck` | PASS (contracts, API, web) |
-| `npm run lint` | PASS (0 warnings) |
-| `npm run check:contrast` | PASS |
-| `npm test` (unit) | PASS: 131/131 (11 new) |
-| `npm run test:integration` (Postgres 18 + SeaweedFS) | PASS: 90/90 (4 new) |
-| `npm run build` | PASS |
-| `npm run test:e2e` (3 viewports) | PASS: 95 passed, 5 skipped by design. Earlier full runs found two Admin-home assertions still expecting Courses, and a dashboard that loaded too slowly once the test database held many courses (fixed, below); one Sprint 4 tablet test hit a teardown timeout once and passed on rerun |
-| `npm audit --audit-level=high --omit=dev` | PASS: 0 high or critical; the same 4 moderate findings |
-| gitleaks (all 53 changed files) | PASS: no findings |
-| Docker image | Builds: 658 MB (Sprint 7: 640 MB; PDFKit and the font files). A certificate renders inside the image |
-| `npm run db:migrate` (your dev database) | Applied `0010` (one new table, `certificates`, and its guard trigger); no data changed |
-
-**Unit tests cover:** each eligibility rule (all met, no required resources, a resource missing, no post-assessment, not graded, failed, held, withdrawn); reference format, randomness and alphabet; normalising a typed reference and rejecting injection text; font-run splitting; a one-page A4 landscape PDF for names in Latin, Polish, Greek, Cyrillic and Vietnamese scripts.
-
-**Integration tests cover:** progress and open assessments on My courses; no certificate after passing until the last required resource is done; issued once, kept when a resource is undone and redone; PDF download headers and bytes; other learner 404, signed out 401, Admin on learner route 403, learner on Admin routes 403; public check returns exactly the five fields, 404 for unknown or malformed references; revoke (reason required, final, audited), revoked PDF refused to the learner and shown as revoked publicly; database refuses edits and deletes. Held post result: no certificate and hidden from the learner's figures until released, then issued; failed learner gets none; course without a post-assessment issues none; outsider 404 on results. Rate limit returns 429. Dashboard: totals against SQL, course rows against the course analytics page, draft course excluded, withdrawn and deactivated counted correctly, 401 and 403.
-
-**E2E covers (desktop, tablet, phone):** My courses card before and after; the learner passes, marks the last material with the keyboard, sees the certificate, downloads `certificate-EL-….pdf`; "Your results" shows the objective as a strength; a signed-out visitor checks the reference (valid, no email shown), then an unknown one; the Admin lands on the dashboard, sees the course row, opens the learner and revokes with a reason; the public check and the learner card then show revoked. axe and horizontal-scroll checks on each new screen. The Admin sign-in landing test now expects the dashboard.
+| Command                                              | Result                                                                                                                                                         |
+| ---------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `npm run format:check`                               | PASS                                                                                                                                                           |
+| `npm run typecheck`                                  | PASS (contracts, API, web)                                                                                                                                     |
+| `npm run lint`                                       | PASS (0 warnings)                                                                                                                                              |
+| `npm run check:contrast`                             | PASS                                                                                                                                                           |
+| `npm test` (unit)                                    | PASS: 141/141 (10 new: scanner protocol ×6, MFA and scanning configuration, MFA rule, log redaction)                                                          |
+| `npm run test:integration` (Postgres 18 + SeaweedFS) | PASS: 99/99 (9 new: 7 Admin two-step sign-in, 2 scanning)                                                                                                      |
+| `npm run build`                                      | PASS                                                                                                                                                           |
+| `npm run test:e2e` (3 viewports, ClamAV on)          | PASS: 98 passed, 5 skipped (viewport-specific skips, as before)                                                                                                                                                        |
+| Manual ClamAV check (real `clamav/clamav:1.5`)       | EICAR found (`Eicar-Test-Signature`); a clean file and 30 MiB of data passed; unreachable scanner fails with "malware scanner unavailable"                     |
+| Load test (200 users, 120 s)                         | 0 % errors at every pace. p95 249 ms (10 s think time), 764 ms (3 s), 3059 ms (1 s)                                                                            |
+| Backup, restore, migration, rollback rehearsal       | PASS (PRODUCTION_READINESS.md §6)                                                                                                                              |
+| `npm audit --audit-level=high --omit=dev`            | PASS: 0 high or critical; the same 4 moderate findings (esbuild through drizzle-kit)                                                                          |
+| gitleaks (full history)                              | PASS: no leaks                                                                                                                                                 |
+| Docker image                                         | PASS: `elearning:sprint9` built, 658 MB (same as Sprint 8)                                                                                                                                                        |
+| `npm run db:migrate` (your dev database)             | Applied `0011` (new table `two_factors`, new column `users.two_factor_enabled` default false); no data changed                                                 |
 
 ## Security, accessibility and performance notes
 
-- **Access:** learner certificate download is scoped by a join on the learner's own enrolment (404 otherwise); Admin routes stay behind the URL-prefix rule; the public route is the only new unauthenticated endpoint and returns five fields, rate-limited per address and `no-store`.
-- **Integrity:** certificate rows cannot be edited or deleted (trigger); revocation is the only change. Issuance runs in the transaction that completes the criteria; a unique index makes a second certificate impossible.
-- **Privacy:** no email, scores or results on the public check; the PDF holds name, course, date and reference only. Learner figures leave out results an Admin has not released.
-- **Accessibility:** tables with captions and row headers; progress bars labelled; download links name the file type and course; revoke is an alert dialog with a required reason; the PDF has no ligatures, so its text reads correctly in search and screen readers.
-- **Performance:** PDFs render on request (font files read once per process); nothing is stored. Render time not yet measured. Admin dashboard loads course analytics once per course, concurrently: measured 1.2 s for 23 courses one after another, 0.25–0.3 s concurrently (local, warm). My courses runs a few queries per course. Both marked `ponytail:` with the upgrade path, for the Sprint 9 load tests.
+- **Security:**
+  - Findings, fixes and accepted risks are in PRODUCTION_READINESS.md §4.
+  - The second factor is enforced on the server for every Admin route. The web screen only explains it.
+  - Authenticator keys and recovery codes are encrypted at rest with `AUTH_SECRET`, so rotating it means resetting every Admin's factor (runbook 5).
+  - Scanning fails closed.
+  - Logs never contain set-up secrets (unit test).
+- **Accessibility:** axe passes on the code step and the set-up screen. The keyboard-only sign-in test types the code, and focus moves to the code field. The set-up key is a labelled `<code>` grouped in fours. Recovery codes are a labelled list with a copy button and a polite status message.
+- **Performance:** see the load-test analysis. The main costs are the number of queries behind My courses, the course page and the dashboard, and one API process per instance.
 
 ## Files changed
 
-- **Contracts:** `certificates.ts`, `dashboard.ts` (new); `courses.ts` (learner course progress, open assessments, certificate); `performance.ts` (learner results); `index.ts`.
+- **Contracts:** `auth.ts`: sign-in response union, two-step request and response schemas, `mfaSetupRequired` on the current user.
 - **API:**
-  - Schema `db/schema/certificates.ts` (new); migration `drizzle/0010_certificates.sql` with the guard trigger.
-  - `modules/certificates/{rules,pdf,service,routes}.ts` with `rules.test.ts` and `pdf.test.ts` (new); `modules/performance/dashboard.ts` (new); `performance/service.ts` (released-only figures, certificate facts); `performance/routes.ts`; `courses/delivery.ts` and `courses/routes.ts` (learner dashboard, results, issuance on completion); `attempts/service.ts` (issuance on grading and release); `app.ts`; `config/env.ts` (`CERTIFICATE_ISSUER_NAME`, optional).
-  - Dependencies: `pdfkit` 0.21.0, `@fontsource/ibm-plex-sans` 5.3.0 (already used by the web app), `@types/pdfkit` 0.17.7 (dev), all exact.
-  - Tests: `test/attempts.test.ts` (certificates and dashboards).
-- **Web:** `features/performance/AdminDashboardPage.tsx`, `CertificateSection.tsx`; `features/learning/CertificatePanel.tsx`, `MyResults.tsx`; `features/certificates/VerifyCertificatePage.tsx` (all new); My courses and course pages; learner performance page; router, Admin nav and sign-in home; `api.ts` files; styles; `e2e/attempts.spec.ts`, `e2e/auth.spec.ts`.
-- **Config and docs:** `.env.example`; `infra/render/render.draft.yaml`; `SPRINT_8_PLAN.md`; `DECISION_REGISTER.md` (D-07, D-11, D-25 approved; D-46 proposed); `TRACEABILITY.md`; `DATA_MODEL.md`; ADR 0010 update.
+  - Schema `db/schema/identity.ts`; migration `drizzle/0011_admin_mfa.sql`.
+  - Identity: `identity/auth.ts` (plugin), `access.ts` (set-up gate), `routes.ts` (sign-in step, code, set-up, confirm), `mfa-reset.ts` (new), `jobs.ts` (purge); `cli/reset-mfa.ts` (new) and `package.json` scripts.
+  - Uploads: `lib/malware-scan.ts` (new), `courses/uploads.ts`, `worker.ts`.
+  - Configuration and logging: `config/env.ts`, `lib/logger.ts`, `app.ts`.
+  - Tests: `malware-scan.test.ts`, `logger.test.ts`, `test/totp.ts` (new); identity, courses and configuration tests; MFA turned off in other integration suites.
+- **Web:** `features/account/TwoFactorSetup.tsx` (new); `SignInPage.tsx` (code step); `AdminShell.tsx` and `Shell.tsx` (set-up gate); styles; E2E `setup.ts`, `support.ts` (TOTP helper, enrolment), `auth.spec.ts`.
+- **Infra and scripts:** `infra/docker/compose.dev.yml` (optional ClamAV); `infra/render/render.draft.yaml` (ClamAV private service, MFA and scanning settings); `infra/scripts/load-test.mjs`, `backup-db.sh`, `restore-db.sh`, `db-row-counts.sql` (new); `.env.example`.
+- **Docs:** `docs/ops/RUNBOOKS.md`, `docs/ops/PRODUCTION_READINESS.md`, `SPRINT_9_PLAN.md` (new); `DECISION_REGISTER.md` (D-22, D-28, D-35, D-37); `TRACEABILITY.md` (R-AUTH-03 added; R-CNT-01, R-NFR-02, R-NFR-03); `DATA_MODEL.md`; ADRs 0004 and 0005.
 
 ## Deviations from the plan
 
-- One table; no template or per-course settings tables (one template until D-24; criteria fixed by D-07).
-- PDFs are rendered on request in the API, not by the worker into object storage: same output every time, nothing to store or clean up. The Sprint 0 draft planned a worker job.
-- Certificates issued only from Sprint 8 onwards: no backfill for criteria met earlier (no production data yet).
+- **No QR code on the set-up screen.** It shows the key to type in, and a link that opens the authenticator on the same device. A QR code needs a new dependency (`qrcode`), which needs your go-ahead to download.
+- **Load test** uses a Node script instead of k6, so nothing new is downloaded (as planned). The p95 target is not met at the stress pace.
+- **Migration rehearsal** used a Sprint 8 state rebuilt from the E2E copy (0011 reversed by hand), not a backup taken under Sprint 8. Your dev database was not copied.
+- **E2E runs without ClamAV by default.** The production configuration check allows `off` only on a loopback address, as with plain http. With `MALWARE_SCAN=clamav` set, E2E scans for real (done for this sprint's runs).
 
 ## Risks and decisions required
 
-- **D-46** (proposed): course completion means a valid certificate. Confirm or say otherwise.
-- **D-24** branding: organisation name (`CERTIFICATE_ISSUER_NAME`), logo and colours for the certificate.
-- **Names in other scripts:** Latin, Latin-extended, Cyrillic, Greek and Vietnamese render; Chinese, Japanese, Korean, Arabic and similar would show as boxes. A wider font can be embedded if learners need it.
-- **Provider terms (D-19):** AI stays off until accepted.
-- **Leftover worktree:** `.claude/worktrees/friendly-kalam-7519f3` still holds copies of git-ignored local secrets; can be removed with your say-so.
-- **D-37** antivirus, **D-28** region, **D-30** encryption at rest, **D-35** Admin MFA, **D-22** workload: before staging or production (Sprint 9).
-- **D-01** Functional Scope of Work document still not supplied.
+- **D-22 workload:**
+  - The target holds only at a light pace. Decide the expected usage pattern.
+  - Then choose: more API processes or instances, query reduction on the learner pages and the dashboard, or both.
+  - Then measure on staging.
+- **QR code** for authenticator set-up: approve adding `qrcode` (about 50 KB, MIT licence), or keep key entry.
+- **D-28 region and accounts, D-29 plans**: needed for staging, staging UAT, Render services (including ClamAV memory) and production.
+- **Existing Admins** must set up an authenticator once this release is live. On your dev database, your own Admin account will ask for it at the next sign-in unless `ADMIN_MFA_REQUIRED=false` is in `.env`.
+- **Rehearsal databases** `elearning_rehearsal_restore`, `elearning_rehearsal_s8` and `elearning_rehearsal_upgrade` remain in the local Postgres container (E2E test data only). They can be dropped with your say-so.
+- Still open from before:
+  - D-46 (completion means a certificate, proposed).
+  - D-24 branding.
+  - D-19 AI provider terms.
+  - D-30 encryption at rest.
+  - D-01 scope document.
+  - The leftover worktree `.claude/worktrees/friendly-kalam-7519f3`, which holds copies of local secrets.
 
 ## Next permitted step
 
-The user reviews Sprint 8 and asks for a commit and push; CI must then pass on GitHub. Sprint 9 (hardening and production readiness) starts only after that.
+The user reviews Sprint 9 and asks for a commit and push; CI must then pass on GitHub. Staging and production remain blocked on D-28 and D-29, staging UAT and explicit deployment approval.

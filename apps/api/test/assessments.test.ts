@@ -38,6 +38,7 @@ const app = await buildApp({
     NODE_ENV: 'test',
     PUBLIC_ORIGIN: ORIGIN,
     AUTH_SECRET: randomBytes(32).toString('base64url'),
+    ADMIN_MFA_REQUIRED: 'false',
     ...testStorageEnv,
   }),
   database: { ...database, close: () => Promise.resolve() },

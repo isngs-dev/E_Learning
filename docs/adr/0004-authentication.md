@@ -32,4 +32,10 @@ SSO can be added later through Better Auth plugins without changing the session 
 - **No account enumeration.** Unknown email, wrong password and invited-but-not-set-up accounts return the same 401 body; Better Auth hashes a dummy password for unknown emails so timing is similar. Forgot-password always answers 202. A deactivated account is only revealed (403) after the correct password.
 - **Rate limits** (fixed window in `rate_limits`, shared by all instances): sign-in 30 per IP and 10 per email per 15 minutes; reset requests 10 per IP and 3 emails per address per hour; link checks 30 per IP per 15 minutes; password change 10 per user per 15 minutes; resend invitation 5 per target per hour.
 - **First Admin.** `admin:create` CLI (once per environment; refuses when an Admin who is not deactivated exists). It sends a normal invitation; no password is ever set, printed or seeded.
-- **Open:** Admin MFA (D-35), hashing session tokens at rest, role change (no role-change feature exists yet; when added it must revoke sessions).
+- **Admin second factor (Sprint 9, D-35).** Better Auth's `twoFactor` plugin, TOTP only, through our own routes:
+  - **Sign-in:** an Admin with an authenticator gets `{ twoFactorRequired: true }` and no session until `POST /api/v1/auth/two-factor` accepts a 6-digit code or a recovery code. Limits: 30 codes per IP per 15 minutes; 5 per password step; a 15-minute lock after 10 wrong codes in a row.
+  - **Set-up:** an Admin without one is refused on every `admin` route (`403 mfa-setup-required`) until set-up (`/api/v1/me/two-factor/setup` with the password, then `/confirm` with the first code).
+  - **Storage and switches:** keys and the 10 recovery codes are encrypted with `AUTH_SECRET`. Devices are never trusted. `ADMIN_MFA_REQUIRED` cannot be false in production.
+  - **Recovery:** the operator reset is `admin:reset-mfa`, audited.
+  - **Known limits:** a code can be reused within its ~90 s window; rotating `AUTH_SECRET` invalidates every authenticator.
+- **Open:** hashing session tokens at rest, role change (no role-change feature exists yet; when added it must revoke sessions).

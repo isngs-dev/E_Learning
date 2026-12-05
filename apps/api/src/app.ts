@@ -58,14 +58,19 @@ export async function buildApp({ config, database, jobs }: AppDependencies) {
   // Order matters: cross-site requests are rejected before any session lookup.
   registerCsrfProtection(app, config.PUBLIC_ORIGIN);
   const auth = createAuth({ db: database.db, config, logger: app.log });
-  registerAccessControl(app, { auth, database });
+  registerAccessControl(app, { auth, database, adminMfaRequired: config.ADMIN_MFA_REQUIRED });
   if (config.NODE_ENV !== 'production') {
     await registerOpenApi(app);
   }
   registerErrorHandling(app);
 
   await app.register(healthRoutes, { pingDatabase: database.ping });
-  await app.register(identityRoutes, { auth, database, jobs });
+  await app.register(identityRoutes, {
+    auth,
+    database,
+    jobs,
+    adminMfaRequired: config.ADMIN_MFA_REQUIRED,
+  });
   await app.register(userRoutes, { database, jobs });
   await app.register(courseRoutes, { database, storage, jobs });
   await app.register(enrolmentRoutes, { database });

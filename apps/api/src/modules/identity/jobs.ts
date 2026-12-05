@@ -1,7 +1,13 @@
 import { and, eq, isNull, lt, or, sql } from 'drizzle-orm';
 import type { Logger } from 'pino';
 import type { Database } from '../../db/client.ts';
-import { passwordTokens, rateLimits, sessions, users } from '../../db/schema/index.ts';
+import {
+  passwordTokens,
+  rateLimits,
+  sessions,
+  users,
+  verifications,
+} from '../../db/schema/index.ts';
 import type { SendPasswordLinkJob } from '../../jobs/queues.ts';
 import type { Mailer } from '../../lib/mailer.ts';
 import { invitationEmail, passwordResetEmail } from './emails.ts';
@@ -86,4 +92,6 @@ export async function purgeExpired({ database }: Pick<JobDependencies, 'database
       ),
     );
   await db.delete(rateLimits).where(lt(rateLimits.windowStartedAt, sql`now() - interval '1 day'`));
+  // Abandoned two-step sign-ins (D-35) leave short-lived Better Auth rows behind.
+  await db.delete(verifications).where(lt(verifications.expiresAt, sql`now()`));
 }

@@ -30,10 +30,45 @@ export const CurrentUserSchema = z.object({
   name: z.string(),
   email: z.string(),
   role: RoleSchema,
+  /** D-35: an Admin who must set up an authenticator app before using Admin screens. */
+  mfaSetupRequired: z.boolean(),
 });
 
 export const SessionResponseSchema = z.object({
   user: CurrentUserSchema,
+});
+
+/** After the password: either signed in, or a code from the authenticator app is needed. */
+export const SignInResponseSchema = z.union([
+  SessionResponseSchema,
+  z.object({ twoFactorRequired: z.literal(true) }),
+]);
+
+/** Spaces and the recovery code's hyphen are optional when typed. */
+const typedCode = z
+  .string()
+  .max(40)
+  .transform((value) => value.replace(/[\s-]/g, ''));
+
+/** A 6-digit code from the authenticator app, or a 10-character recovery code. */
+export const TwoFactorCodeRequestSchema = z.object({
+  code: typedCode.pipe(
+    z.string().regex(/^(\d{6}|[A-Za-z0-9]{10})$/, 'Enter the 6-digit code or a recovery code'),
+  ),
+});
+
+export const TwoFactorSetupRequestSchema = z.object({
+  password: z.string().min(1, 'Enter your password').max(PASSWORD_MAX_LENGTH),
+});
+
+export const TwoFactorSetupResponseSchema = z.object({
+  /** otpauth:// address for the QR code; it carries the key for typing in by hand. */
+  totpUri: z.string(),
+  recoveryCodes: z.array(z.string()),
+});
+
+export const TwoFactorConfirmRequestSchema = z.object({
+  code: typedCode.pipe(z.string().regex(/^\d{6}$/, 'Enter the 6-digit code from your app')),
 });
 
 export const ForgotPasswordRequestSchema = z.object({
@@ -64,6 +99,8 @@ export const ChangePasswordRequestSchema = z.object({
 export type SignInRequest = z.infer<typeof SignInRequestSchema>;
 export type CurrentUser = z.infer<typeof CurrentUserSchema>;
 export type SessionResponse = z.infer<typeof SessionResponseSchema>;
+export type SignInResponse = z.infer<typeof SignInResponseSchema>;
+export type TwoFactorSetupResponse = z.infer<typeof TwoFactorSetupResponseSchema>;
 export type ForgotPasswordRequest = z.infer<typeof ForgotPasswordRequestSchema>;
 export type InspectPasswordTokenResponse = z.infer<typeof InspectPasswordTokenResponseSchema>;
 export type SetPasswordRequest = z.infer<typeof SetPasswordRequestSchema>;

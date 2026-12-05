@@ -6,7 +6,11 @@ import {
   SessionResponseSchema,
   SetPasswordRequestSchema,
   SignInRequestSchema,
-  type Role,
+  SignInResponseSchema,
+  TwoFactorCodeRequestSchema,
+  TwoFactorConfirmRequestSchema,
+  TwoFactorSetupRequestSchema,
+  TwoFactorSetupResponseSchema,
 } from '@elearning/contracts';
 import { isAPIError } from 'better-auth/api';
 import { fromNodeHeaders } from 'better-auth/node';
@@ -21,7 +25,13 @@ import { QUEUES, type SendPasswordLinkJob } from '../../jobs/queues.ts';
 import { AppError } from '../../lib/errors.ts';
 import { consumeRateLimit, type RateLimitRule } from '../../lib/rate-limit.ts';
 import { recordAudit } from '../audit/record.ts';
-import { auditContext, forwardCookies, requireAuth, resolveSession } from './access.ts';
+import {
+  auditContext,
+  currentUser,
+  forwardCookies,
+  requireAuth,
+  resolveSession,
+} from './access.ts';
 import { ACCOUNT_DEACTIVATED, type Auth } from './auth.ts';
 import { changePassword, inspectPasswordToken, setPasswordWithToken } from './password-service.ts';
 import { hashToken } from './tokens.ts';
@@ -30,6 +40,7 @@ export interface IdentityRouteOptions {
   auth: Auth;
   database: Database;
   jobs: JobQueue;
+  adminMfaRequired: boolean;
 }
 
 const MINUTE = 60;
@@ -40,13 +51,16 @@ export const RATE_LIMITS = {
   resetPerEmail: { limit: 3, windowSeconds: 60 * MINUTE },
   tokenPerIp: { limit: 30, windowSeconds: 15 * MINUTE },
   changePasswordPerUser: { limit: 10, windowSeconds: 15 * MINUTE },
+  // Better Auth also allows 5 codes per password step and locks the account after 10 in a row.
+  twoFactorPerIp: { limit: 30, windowSeconds: 15 * MINUTE },
+  twoFactorSetupPerUser: { limit: 10, windowSeconds: 15 * MINUTE },
 } satisfies Record<string, RateLimitRule>;
 
 const NoContent = z.undefined().describe('No content');
 
 export const identityRoutes: FastifyPluginCallbackZod<IdentityRouteOptions> = (
   app,
-  { auth, database, jobs },
+  { auth, database, jobs, adminMfaRequired },
   done,
 ) => {
   async function enforce(reply: FastifyReply, key: string, rule: RateLimitRule): Promise<void> {
@@ -61,6 +75,21 @@ export const identityRoutes: FastifyPluginCallbackZod<IdentityRouteOptions> = (
     }
   }
   const emailKey = (email: string) => hashToken(email.toLowerCase());
+  /** Read back from the database, so the answer reflects the stored role and factor. */
+  async function describeUser(userId: string) {
+    const [row] = await database.db
+      .select({
+        id: users.id,
+        name: users.name,
+        email: users.email,
+        role: users.role,
+        twoFactorEnabled: users.twoFactorEnabled,
+      })
+      .from(users)
+      .where(eq(users.id, userId));
+    if (row === undefined) throw new Error('signed-in user not found');
+    return currentUser(row, adminMfaRequired);
+  }
 
   app.post(
     '/api/v1/auth/sign-in',
@@ -70,7 +99,7 @@ export const identityRoutes: FastifyPluginCallbackZod<IdentityRouteOptions> = (
         summary: 'Sign in with email and password',
         tags: ['auth'],
         body: SignInRequestSchema,
-        response: { 200: SessionResponseSchema },
+        response: { 200: SignInResponseSchema },
       },
     },
     async (request, reply) => {
@@ -85,6 +114,22 @@ export const identityRoutes: FastifyPluginCallbackZod<IdentityRouteOptions> = (
           returnHeaders: true,
         });
         forwardCookies(reply, headers);
+        if ('twoFactorRedirect' in response) {
+          // Password accepted; no session until the code is entered (D-35).
+          const [user] = await database.db
+            .select({ id: users.id })
+            .from(users)
+            .where(eq(users.email, email));
+          await recordAudit(
+            database.db,
+            { ...context, actorUserId: user?.id ?? null },
+            {
+              action: 'auth.sign_in.code_requested',
+              ...(user && { entityType: 'user', entityId: user.id }),
+            },
+          );
+          return { twoFactorRequired: true as const };
+        }
         const user = response.user;
         await recordAudit(
           database.db,
@@ -95,9 +140,7 @@ export const identityRoutes: FastifyPluginCallbackZod<IdentityRouteOptions> = (
             entityId: user.id,
           },
         );
-        return {
-          user: { id: user.id, name: user.name, email: user.email, role: user.role as Role },
-        };
+        return { user: await describeUser(user.id) };
       } catch (error) {
         if (!isAPIError(error)) throw error;
         const deactivated = error.body?.code === ACCOUNT_DEACTIVATED;
@@ -117,6 +160,93 @@ export const identityRoutes: FastifyPluginCallbackZod<IdentityRouteOptions> = (
         }
         throw new AppError(401, 'invalid-credentials', 'The email or password is incorrect.');
       }
+    },
+  );
+
+  app.post(
+    '/api/v1/auth/two-factor',
+    {
+      config: { access: 'public' },
+      schema: {
+        summary: 'Finish signing in with an authenticator code or a recovery code',
+        tags: ['auth'],
+        body: TwoFactorCodeRequestSchema,
+        response: { 200: SessionResponseSchema },
+      },
+    },
+    async (request, reply) => {
+      await enforce(reply, `two-factor:ip:${request.ip}`, RATE_LIMITS.twoFactorPerIp);
+      const { code } = request.body;
+      const recovery = code.length === 10;
+      const context = auditContext(request);
+      const options = { headers: fromNodeHeaders(request.headers), returnHeaders: true } as const;
+      let verified;
+      try {
+        verified = recovery
+          ? await auth.api.verifyBackupCode({
+              ...options,
+              body: { code: `${code.slice(0, 5)}-${code.slice(5)}` },
+            })
+          : await auth.api.verifyTOTP({ ...options, body: { code } });
+      } catch (error) {
+        const method = recovery ? 'recovery-code' : 'authenticator';
+        if (!isAPIError(error)) {
+          // Usually a key encrypted under another AUTH_SECRET (rotated, or a restore into
+          // another environment). Runbook: reset the Admin's second factor.
+          request.log.error({ err: error }, 'second factor could not be checked');
+          await recordAudit(database.db, context, {
+            action: 'auth.sign_in.code_failed',
+            metadata: { reason: 'unreadable', method },
+          });
+          throw new AppError(
+            500,
+            'two-factor-unavailable',
+            'Your code could not be checked. Try again. If this keeps happening, ask the platform operator to reset your two-step sign-in.',
+          );
+        }
+        const errorCode: unknown = error.body?.code;
+        const reason = typeof errorCode === 'string' ? errorCode : 'unknown';
+        await recordAudit(database.db, context, {
+          action: 'auth.sign_in.code_failed',
+          metadata: { reason, method },
+        });
+        switch (reason) {
+          case ACCOUNT_DEACTIVATED:
+            throw new AppError(
+              403,
+              'account-not-active',
+              'Your account is not active. Contact your administrator.',
+            );
+          case 'INVALID_TWO_FACTOR_COOKIE':
+          case 'TOO_MANY_ATTEMPTS_REQUEST_NEW_CODE':
+            throw new AppError(
+              401,
+              'sign-in-expired',
+              'This sign-in has expired. Enter your email and password again.',
+            );
+          case 'ACCOUNT_TEMPORARILY_LOCKED':
+            throw new AppError(
+              429,
+              'account-locked',
+              'Too many wrong codes. Wait 15 minutes, then sign in again.',
+            );
+          default:
+            throw new AppError(401, 'invalid-code', 'The code is incorrect or has expired.');
+        }
+      }
+      forwardCookies(reply, verified.headers);
+      const user = verified.response.user;
+      await recordAudit(
+        database.db,
+        { ...context, actorUserId: user.id },
+        {
+          action: 'auth.sign_in.succeeded',
+          entityType: 'user',
+          entityId: user.id,
+          metadata: { secondFactor: recovery ? 'recovery-code' : 'authenticator' },
+        },
+      );
+      return { user: await describeUser(user.id) };
     },
   );
 
@@ -250,7 +380,94 @@ export const identityRoutes: FastifyPluginCallbackZod<IdentityRouteOptions> = (
         response: { 200: SessionResponseSchema },
       },
     },
-    (request: FastifyRequest) => ({ user: requireAuth(request).user }),
+    (request: FastifyRequest) => ({
+      user: currentUser(requireAuth(request).user, adminMfaRequired),
+    }),
+  );
+
+  /** Admins only (D-35); Learners keep password-only sign-in. */
+  const requireAdminWithoutMfa = (request: FastifyRequest) => {
+    const { user } = requireAuth(request);
+    if (user.role !== 'ADMIN') {
+      throw new AppError(403, 'forbidden', 'You do not have permission to do this.');
+    }
+    if (user.twoFactorEnabled) {
+      throw new AppError(409, 'mfa-already-enabled', 'Two-step sign-in is already set up.');
+    }
+    return user;
+  };
+
+  app.post(
+    '/api/v1/me/two-factor/setup',
+    {
+      config: { access: 'authenticated' },
+      schema: {
+        summary: 'Start setting up an authenticator app (Admins)',
+        tags: ['account'],
+        body: TwoFactorSetupRequestSchema,
+        response: { 200: TwoFactorSetupResponseSchema },
+      },
+    },
+    async (request, reply) => {
+      const user = requireAdminWithoutMfa(request);
+      await enforce(reply, `two-factor-setup:user:${user.id}`, RATE_LIMITS.twoFactorSetupPerUser);
+      try {
+        // Replaces any unfinished set-up, so only the newest QR code works.
+        const result = await auth.api.enableTwoFactor({
+          body: { password: request.body.password, method: 'totp' },
+          headers: fromNodeHeaders(request.headers),
+        });
+        await recordAudit(database.db, auditContext(request), {
+          action: 'auth.two_factor.setup_started',
+          entityType: 'user',
+          entityId: user.id,
+        });
+        if (!('totpURI' in result)) throw new Error('authenticator set-up returned no key');
+        return { totpUri: result.totpURI, recoveryCodes: result.backupCodes };
+      } catch (error) {
+        if (isAPIError(error) && error.body?.code === 'INVALID_PASSWORD') {
+          throw new AppError(400, 'invalid-password', 'The password is incorrect.');
+        }
+        throw error;
+      }
+    },
+  );
+
+  app.post(
+    '/api/v1/me/two-factor/confirm',
+    {
+      config: { access: 'authenticated' },
+      schema: {
+        summary: 'Finish setting up the authenticator app with its first code (Admins)',
+        tags: ['account'],
+        body: TwoFactorConfirmRequestSchema,
+        response: { 200: SessionResponseSchema },
+      },
+    },
+    async (request, reply) => {
+      const user = requireAdminWithoutMfa(request);
+      await enforce(reply, `two-factor-setup:user:${user.id}`, RATE_LIMITS.twoFactorSetupPerUser);
+      try {
+        const { headers } = await auth.api.verifyTOTP({
+          body: { code: request.body.code },
+          headers: fromNodeHeaders(request.headers),
+          returnHeaders: true,
+        });
+        forwardCookies(reply, headers);
+      } catch (error) {
+        if (!isAPIError(error)) throw error;
+        if (error.body?.code === 'TOTP_NOT_ENABLED') {
+          throw new AppError(409, 'mfa-setup-not-started', 'Start the set-up again.');
+        }
+        throw new AppError(400, 'invalid-code', 'The code is incorrect or has expired.');
+      }
+      await recordAudit(database.db, auditContext(request), {
+        action: 'auth.two_factor.enabled',
+        entityType: 'user',
+        entityId: user.id,
+      });
+      return { user: currentUser({ ...user, twoFactorEnabled: true }, adminMfaRequired) };
+    },
   );
 
   app.post(

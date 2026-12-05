@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { AppError } from '../../lib/errors.ts';
-import { assertOwnsResource, routeAccessError, type AuthContext } from './access.ts';
+import {
+  assertOwnsResource,
+  mfaSetupRequired,
+  routeAccessError,
+  type AuthContext,
+} from './access.ts';
 import { checkPasswordPolicy } from './password-policy.ts';
 import { hashPassword, verifyPassword } from './password-hashing.ts';
 import { generateToken, hashToken } from './tokens.ts';
@@ -83,7 +88,7 @@ describe('route access declarations', () => {
 
 describe('assertOwnsResource', () => {
   const learner = (id: string): AuthContext => ({
-    user: { id, name: 'L', email: 'l@example.com', role: 'LEARNER' },
+    user: { id, name: 'L', email: 'l@example.com', role: 'LEARNER', twoFactorEnabled: false },
     sessionId: 's',
   });
 
@@ -105,5 +110,22 @@ describe('assertOwnsResource', () => {
       expect(error).toBeInstanceOf(AppError);
       expect(error).toMatchObject({ status: 404 });
     }
+  });
+});
+
+describe('mfaSetupRequired (D-35)', () => {
+  const user = (role: 'ADMIN' | 'LEARNER', twoFactorEnabled: boolean) => ({
+    id: 'u',
+    name: 'U',
+    email: 'u@example.com',
+    role,
+    twoFactorEnabled,
+  });
+
+  it('asks only Admins without an authenticator app, and only when required', () => {
+    expect(mfaSetupRequired(user('ADMIN', false), true)).toBe(true);
+    expect(mfaSetupRequired(user('ADMIN', true), true)).toBe(false);
+    expect(mfaSetupRequired(user('LEARNER', false), true)).toBe(false);
+    expect(mfaSetupRequired(user('ADMIN', false), false)).toBe(false);
   });
 });

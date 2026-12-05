@@ -62,6 +62,7 @@ describe('readiness against a real database', () => {
     NODE_ENV: 'test',
     PUBLIC_ORIGIN: 'http://localhost:3100',
     AUTH_SECRET: randomBytes(32).toString('base64url'),
+    ADMIN_MFA_REQUIRED: 'false',
     ...testStorageEnv,
   });
 

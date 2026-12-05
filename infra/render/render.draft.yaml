@@ -67,6 +67,9 @@ services:
         value: production
       - key: TRUST_PROXY
         value: 'true'
+      # D-35: Admins need an authenticator app. Startup refuses false in production.
+      - key: ADMIN_MFA_REQUIRED
+        value: 'true'
       - key: DATABASE_URL
         fromDatabase:
           name: elearning-db
@@ -93,7 +96,43 @@ services:
         fromDatabase:
           name: elearning-db
           property: connectionString
+      # D-37: every upload is scanned before it becomes available. Startup refuses off.
+      - key: MALWARE_SCAN
+        value: clamav
+      - key: CLAMAV_HOST
+        fromService:
+          type: pserv
+          name: elearning-clamav
+          property: host
+      - key: CLAMAV_PORT
+        value: '3310'
       - fromGroup: elearning-production
+
+  # ClamAV daemon, reachable only on Render's private network (D-37). Keeps its signature
+  # database on a disk so restarts do not download it again.
+  - type: pserv
+    name: elearning-clamav
+    runtime: image
+    image:
+      url: docker.io/clamav/clamav:1.5
+    region: frankfurt # PLACEHOLDER — must match the worker
+    plan: standard # PLACEHOLDER — clamd needs about 2 GB of memory with signatures loaded
+    disk:
+      name: clamav-db
+      mountPath: /var/lib/clamav
+      sizeGB: 2
+    envVars:
+      - key: CLAMD_CONF_StreamMaxLength
+        value: 2047M
+      - key: CLAMD_CONF_MaxFileSize
+        value: 2047M
+      - key: CLAMD_CONF_MaxScanSize
+        value: 2047M
+      - key: CLAMD_CONF_AlertExceedsMax
+        value: 'yes'
+      # Halves peak memory during the daily signature reload (scans wait meanwhile).
+      - key: CLAMD_CONF_ConcurrentDatabaseReload
+        value: 'no'
 
 databases:
   - name: elearning-db

@@ -15,8 +15,13 @@ import { createDatabase } from '../src/db/client.ts';
 import { accounts, auditEvents, enrolments, fileObjects, users } from '../src/db/schema/index.ts';
 import type { JobQueue } from '../src/jobs/queue.ts';
 import { QUEUES, type VerifyUploadJob } from '../src/jobs/queues.ts';
+import { type Scanner, skipScan } from '../src/lib/malware-scan.ts';
 import { createStorage } from '../src/lib/storage.ts';
-import { purgeAbandonedUploads, verifyUpload } from '../src/modules/courses/uploads.ts';
+import {
+  MALWARE_MESSAGE,
+  purgeAbandonedUploads,
+  verifyUpload,
+} from '../src/modules/courses/uploads.ts';
 import { hashPassword } from '../src/modules/identity/password-hashing.ts';
 import { testEnv, testStorageEnv } from './env.ts';
 import { docm, docx, exe, pdf } from './files.ts';
@@ -50,6 +55,7 @@ const app = await buildApp({
     NODE_ENV: 'test',
     PUBLIC_ORIGIN: ORIGIN,
     AUTH_SECRET: randomBytes(32).toString('base64url'),
+    ADMIN_MFA_REQUIRED: 'false',
     ...testStorageEnv,
   }),
   database: { ...database, close: () => Promise.resolve() },
@@ -135,6 +141,9 @@ async function addModuleWithTopic(courseId: string, title = 'Module') {
 }
 
 /** Uploads through the real presigned flow, then runs the worker's verification. */
+const verify = (job: VerifyUploadJob, scan: Scanner = skipScan) =>
+  verifyUpload({ database, storage, logger: silent, scan }, job);
+
 async function upload(
   topicId: string,
   filename: string,
@@ -164,7 +173,7 @@ async function upload(
   const own = queued.filter((job) => job.fileId === fileId);
   queued.splice(0, queued.length, ...queued.filter((job) => job.fileId !== fileId));
   if (opts.verify !== false) {
-    for (const job of own) await verifyUpload({ database, storage, logger: silent }, job);
+    for (const job of own) await verify(job);
   }
   const course = done.json<AdminCourse>();
   const resource = course.modules
@@ -450,6 +459,36 @@ describe('uploads (S2.3)', () => {
     expect((await asAdmin('GET', `/api/v1/admin/resources/${resourceId}/file`)).statusCode).toBe(
       404,
     );
+  });
+
+  it('scans the stored file and rejects it when malware is found (D-37)', async () => {
+    const course = await newCourse();
+    const { topic } = await addModuleWithTopic(course.id);
+    const { fileId } = await upload(topic.id, 'invoice.pdf', pdf, { verify: false });
+    let scanned: Buffer = Buffer.alloc(0);
+    const infected: Scanner = async (read, size) => {
+      scanned = await read(0, size - 1);
+      return { clean: false, signature: 'Eicar-Test-Signature' };
+    };
+    await verify({ fileId }, infected);
+    expect(scanned.equals(pdf)).toBe(true);
+    const row = await fileRow(fileId);
+    expect(row).toMatchObject({ status: 'REJECTED', rejectionReason: MALWARE_MESSAGE });
+    expect(await storage.size('quarantine', row?.storageKey ?? '')).toBeNull();
+    expect(await storage.size('content', row?.storageKey ?? '')).toBeNull();
+  });
+
+  it('keeps a file quarantined while the scanner is unreachable, then retries', async () => {
+    const course = await newCourse();
+    const { topic } = await addModuleWithTopic(course.id);
+    const { fileId } = await upload(topic.id, 'notes.pdf', pdf, { verify: false });
+    const down: Scanner = () => Promise.reject(new Error('malware scanner unavailable'));
+    await expect(verify({ fileId }, down)).rejects.toThrow(/unavailable/);
+    const row = await fileRow(fileId);
+    expect(row?.status).toBe('QUARANTINED');
+    expect(await storage.size('quarantine', row?.storageKey ?? '')).toBe(pdf.length);
+    await verify({ fileId });
+    expect((await fileRow(fileId))?.status).toBe('AVAILABLE');
   });
 
   it('cancels an unfinished upload and purges abandoned ones', async () => {

@@ -15,6 +15,8 @@
     "db:generate": "drizzle-kit generate",
     "admin:create": "node --conditions=development --env-file-if-exists=../../.env src/cli/create-admin.ts",
     "admin:create:prod": "node dist/cli/create-admin.js",
+    "admin:reset-mfa": "node --conditions=development --env-file-if-exists=../../.env src/cli/reset-mfa.ts",
+    "admin:reset-mfa:prod": "node dist/cli/reset-mfa.js",
     "storage:setup": "node --conditions=development --env-file-if-exists=../../.env src/cli/storage-setup.ts",
     "storage:setup:prod": "node dist/cli/storage-setup.js"
   },

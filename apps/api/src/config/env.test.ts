@@ -60,6 +60,14 @@ describe('loadConfig', () => {
     ).toBe('https://learn.example.com');
   });
 
+  it('requires Admin two-factor sign-in by default and always in production (D-35)', () => {
+    expect(loadConfig(valid).ADMIN_MFA_REQUIRED).toBe(true);
+    expect(loadConfig({ ...valid, ADMIN_MFA_REQUIRED: 'false' }).ADMIN_MFA_REQUIRED).toBe(false);
+    expect(() =>
+      loadConfig({ ...valid, NODE_ENV: 'production', ADMIN_MFA_REQUIRED: 'false' }),
+    ).toThrow(/ADMIN_MFA_REQUIRED/);
+  });
+
   it('rejects a short auth secret', () => {
     expect(() => loadConfig({ ...valid, AUTH_SECRET: 'short' })).toThrow(/AUTH_SECRET/);
   });
@@ -92,6 +100,31 @@ describe('loadConfig', () => {
 });
 
 describe('loadWorkerConfig', () => {
+  it('requires malware scanning in production, except on loopback (D-37)', () => {
+    const worker = {
+      ...valid,
+      SMTP_HOST: 'localhost',
+      SMTP_PORT: '1025',
+      EMAIL_FROM: 'Learning <no-reply@example.com>',
+    };
+    const prod = {
+      ...worker,
+      NODE_ENV: 'production',
+      PUBLIC_ORIGIN: 'https://learn.example.com',
+      STORAGE_ENDPOINT: 'https://fra1.example.com',
+    };
+    expect(loadWorkerConfig(worker).MALWARE_SCAN).toBe('off');
+    expect(() => loadWorkerConfig(prod)).toThrow(/MALWARE_SCAN/);
+    expect(loadWorkerConfig({ ...prod, MALWARE_SCAN: 'clamav' })).toMatchObject({
+      MALWARE_SCAN: 'clamav',
+      CLAMAV_HOST: '127.0.0.1',
+      CLAMAV_PORT: 3310,
+    });
+    expect(loadWorkerConfig({ ...prod, PUBLIC_ORIGIN: 'http://127.0.0.1:3100' }).MALWARE_SCAN).toBe(
+      'off',
+    );
+  });
+
   it('requires SMTP settings', () => {
     expect(() => loadWorkerConfig(valid)).toThrow(/SMTP_HOST/);
     const config = loadWorkerConfig({

@@ -1,7 +1,7 @@
 import type { CurrentUser } from '@elearning/contracts';
 import { ListIcon, SignOutIcon, XIcon, type Icon } from '@phosphor-icons/react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useId, useState } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { Link, NavLink, Outlet, useNavigate } from 'react-router';
 import { Banner } from '../design-system/components/Banner.tsx';
 import { Button } from '../design-system/components/Button.tsx';
@@ -23,6 +23,8 @@ export interface ShellProps {
   /** Admin: sidebar navigation. Learner: navigation in the top bar. */
   layout: 'sidebar' | 'top';
   home: string;
+  /** Shown instead of the routed page (Admin two-step set-up). */
+  children?: ReactNode;
 }
 
 function SignOutButton() {
@@ -57,7 +59,7 @@ function SignOutButton() {
   );
 }
 
-export function Shell({ user, nav, layout, home }: ShellProps) {
+export function Shell({ user, nav, layout, home, children }: ShellProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const navId = useId();
   const navLinks = (
@@ -106,7 +108,7 @@ export function Shell({ user, nav, layout, home }: ShellProps) {
         <Link to={home} className={cx(styles.wordmark)}>
           {PRODUCT_NAME}
         </Link>
-        {layout === 'top' && (
+        {layout === 'top' && nav.length > 0 && (
           <nav aria-label="Main" className={cx(styles.topNav)}>
             {navLinks}
           </nav>
@@ -122,9 +124,7 @@ export function Shell({ user, nav, layout, home }: ShellProps) {
         </nav>
       )}
       <main id="main" tabIndex={-1} className={cx(styles.main)}>
-        <div className={cx(styles.content)}>
-          <Outlet />
-        </div>
+        <div className={cx(styles.content)}>{children ?? <Outlet />}</div>
       </main>
     </div>
   );

@@ -1,4 +1,4 @@
-import type { Role } from '@elearning/contracts';
+import type { CurrentUser, Role } from '@elearning/contracts';
 import { eq } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { fromNodeHeaders } from 'better-auth/node';
@@ -16,8 +16,24 @@ import { SESSION_ABSOLUTE_MS, type Auth } from './auth.ts';
 export type RouteAccess = 'public' | 'authenticated' | 'admin' | 'learner';
 
 export interface AuthContext {
-  user: { id: string; name: string; email: string; role: Role };
+  user: { id: string; name: string; email: string; role: Role; twoFactorEnabled: boolean };
   sessionId: string;
+}
+
+/** D-35: an Admin without an authenticator app may only reach the set-up routes. */
+export function mfaSetupRequired(user: AuthContext['user'], adminMfaRequired: boolean): boolean {
+  return adminMfaRequired && user.role === 'ADMIN' && !user.twoFactorEnabled;
+}
+
+/** The signed-in user as the API describes it. */
+export function currentUser(user: AuthContext['user'], adminMfaRequired: boolean): CurrentUser {
+  return {
+    id: user.id,
+    name: user.name,
+    email: user.email,
+    role: user.role,
+    mfaSetupRequired: mfaSetupRequired(user, adminMfaRequired),
+  };
 }
 
 declare module 'fastify' {
@@ -83,14 +99,24 @@ export async function resolveSession(
     return null;
   }
   return {
-    user: { id: user.id, name: user.name, email: user.email, role: user.role as Role },
+    user: {
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      role: user.role as Role,
+      twoFactorEnabled: user.twoFactorEnabled === true,
+    },
     sessionId: session.id,
   };
 }
 
 export function registerAccessControl(
   app: FastifyInstance,
-  { auth, database }: { auth: Auth; database: Database },
+  {
+    auth,
+    database,
+    adminMfaRequired,
+  }: { auth: Auth; database: Database; adminMfaRequired: boolean },
 ): void {
   app.decorateRequest('auth', null);
 
@@ -130,6 +156,15 @@ export function registerAccessControl(
         title: 'Forbidden',
         status: 403,
         detail: 'You do not have permission to do this.',
+        requestId: request.id,
+      });
+    }
+    if (access === 'admin' && mfaSetupRequired(context.user, adminMfaRequired)) {
+      return sendProblem(reply, {
+        type: 'urn:elearning:problem:mfa-setup-required',
+        title: 'Forbidden',
+        status: 403,
+        detail: 'Set up two-step sign-in before using Admin screens.',
         requestId: request.id,
       });
     }

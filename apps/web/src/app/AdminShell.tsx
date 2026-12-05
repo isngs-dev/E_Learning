@@ -8,6 +8,7 @@ import {
   UsersFourIcon,
   UsersIcon,
 } from '@phosphor-icons/react';
+import { TwoFactorSetup } from '../features/account/TwoFactorSetup.tsx';
 import { RequireRole } from './RequireRole.tsx';
 import { Shell, type NavItem } from './Shell.tsx';
 
@@ -25,7 +26,16 @@ const ADMIN_NAV: readonly NavItem[] = [
 export function AdminShell() {
   return (
     <RequireRole role="ADMIN">
-      {(user) => <Shell user={user} nav={ADMIN_NAV} layout="sidebar" home="/admin/dashboard" />}
+      {(user) =>
+        user.mfaSetupRequired ? (
+          // D-35: nothing else is reachable until the authenticator app is set up.
+          <Shell user={user} nav={[]} layout="top" home="/admin/dashboard">
+            <TwoFactorSetup />
+          </Shell>
+        ) : (
+          <Shell user={user} nav={ADMIN_NAV} layout="sidebar" home="/admin/dashboard" />
+        )
+      }
     </RequireRole>
   );
 }

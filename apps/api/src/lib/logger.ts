@@ -6,7 +6,13 @@ const REDACTED_PATHS = [
   'req.headers.cookie',
   'res.headers["set-cookie"]',
   '*.password',
+  '*.currentPassword',
   '*.newPassword',
+  // Two-step sign-in set-up (D-35): the key and the recovery codes.
+  '*.totpUri',
+  '*.totpURI',
+  '*.recoveryCodes',
+  '*.backupCodes',
   '*.token',
   '*.secret',
 ];

@@ -2,6 +2,8 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import type {
   ProblemDetails,
   SessionResponse,
+  SignInResponse,
+  TwoFactorSetupResponse,
   UserListResponse,
   UserSummary,
 } from '@elearning/contracts';
@@ -16,10 +18,12 @@ import type { JobQueue } from '../src/jobs/queue.ts';
 import { QUEUES, type SendPasswordLinkJob } from '../src/jobs/queues.ts';
 import type { EmailMessage } from '../src/lib/mailer.ts';
 import { RATE_LIMITS } from '../src/modules/identity/routes.ts';
-import { sendPasswordLink } from '../src/modules/identity/jobs.ts';
+import { purgeExpired, sendPasswordLink } from '../src/modules/identity/jobs.ts';
+import { resetSecondFactor } from '../src/modules/identity/mfa-reset.ts';
 import { hashPassword } from '../src/modules/identity/password-hashing.ts';
 import { generateToken, hashToken } from '../src/modules/identity/tokens.ts';
 import { testEnv, testStorageEnv } from './env.ts';
+import { totp } from './totp.ts';
 
 const ORIGIN = 'http://localhost:3100';
 /** Generated per run so no credential-like literal is committed. */
@@ -47,13 +51,14 @@ const jobs: JobQueue = {
   stop: () => Promise.resolve(),
 };
 
-async function makeApp(publicOrigin = ORIGIN) {
+async function makeApp(publicOrigin = ORIGIN, adminMfaRequired = false) {
   const config = loadConfig({
     DATABASE_URL: testEnv.TEST_DATABASE_URL,
     LOG_LEVEL: 'silent',
     NODE_ENV: 'test',
     PUBLIC_ORIGIN: publicOrigin,
     AUTH_SECRET: randomBytes(32).toString('base64url'),
+    ADMIN_MFA_REQUIRED: String(adminMfaRequired),
     ...testStorageEnv,
   });
   const app = await buildApp({
@@ -66,9 +71,11 @@ async function makeApp(publicOrigin = ORIGIN) {
 }
 
 const app = await makeApp();
+const mfaApp = await makeApp(ORIGIN, true);
 
 afterAll(async () => {
   await app.close();
+  await mfaApp.close();
   await database.close();
   await owner.end();
   await runtime.end();
@@ -166,6 +173,7 @@ describe('sign in and sign out (S1.2)', () => {
       name: admin.name,
       email: admin.email,
       role: 'ADMIN',
+      mfaSetupRequired: false,
     });
     const cookie = res.cookies.find((c) => c.name === 'el.session');
     expect(cookie).toMatchObject({ httpOnly: true, sameSite: 'Lax', path: '/', maxAge: 3600 });
@@ -618,5 +626,215 @@ describe('audit trail', () => {
     );
     await expect(runtime.query('delete from audit_events')).rejects.toThrow(/permission denied/);
     await expect(runtime.query('truncate audit_events')).rejects.toThrow(/permission denied/);
+  });
+});
+
+describe('Admin two-step sign-in (S9.1, D-35)', () => {
+  type Reply = Awaited<ReturnType<typeof mfaApp.inject>>;
+
+  /** A minimal cookie jar: applies the reply's Set-Cookie headers to the previous ones. */
+  function jar(res: Reply, previous = ''): string {
+    const cookies = new Map(
+      previous
+        .split('; ')
+        .filter(Boolean)
+        .map((pair) => pair.split('=') as [string, string]),
+    );
+    for (const c of res.cookies) {
+      if (c.value === '' || c.maxAge === 0) cookies.delete(c.name);
+      else cookies.set(c.name, c.value);
+    }
+    return [...cookies].map(([name, value]) => `${name}=${value}`).join('; ');
+  }
+  const send = (url: string, payload: object, cookie = '') =>
+    mfaApp.inject({ method: 'POST', url, payload, headers: { origin: ORIGIN, cookie } });
+  const fetch = (url: string, cookie = '') =>
+    mfaApp.inject({ method: 'GET', url, headers: { cookie } });
+  const problem = (res: Reply) => res.json<ProblemDetails>().type.split(':').at(-1);
+
+  /** A 6-digit code that the authenticator does not show now (or 30 s either side). */
+  function wrongCode(uri: string): string {
+    const valid = new Set([-30_000, 0, 30_000].map((d) => totp(uri, Date.now() + d)));
+    let code = Number(totp(uri));
+    while (valid.has(String(code).padStart(6, '0'))) code = (code + 1) % 1_000_000;
+    return String(code).padStart(6, '0');
+  }
+
+  async function enrol(email: string) {
+    const signIn = await send('/api/v1/auth/sign-in', { email, password: PASSWORD });
+    let cookie = jar(signIn);
+    const setup = await send('/api/v1/me/two-factor/setup', { password: PASSWORD }, cookie);
+    expect(setup.statusCode).toBe(200);
+    const { totpUri, recoveryCodes } = setup.json<TwoFactorSetupResponse>();
+    const confirm = await send('/api/v1/me/two-factor/confirm', { code: totp(totpUri) }, cookie);
+    expect(confirm.statusCode).toBe(200);
+    cookie = jar(confirm, cookie);
+    return { cookie, uri: totpUri, codes: recoveryCodes };
+  }
+
+  it('keeps an Admin out of Admin routes until an authenticator app is set up', async () => {
+    const admin = await createUser('ADMIN');
+    const signIn = await send('/api/v1/auth/sign-in', { email: admin.email, password: PASSWORD });
+    expect(signIn.json<SessionResponse>().user.mfaSetupRequired).toBe(true);
+    let cookie = jar(signIn);
+
+    const blocked = await fetch('/api/v1/admin/users', cookie);
+    expect(blocked.statusCode).toBe(403);
+    expect(problem(blocked)).toBe('mfa-setup-required');
+    expect((await fetch('/api/v1/me', cookie)).json<SessionResponse>().user.mfaSetupRequired).toBe(
+      true,
+    );
+
+    const wrongPassword = await send('/api/v1/me/two-factor/setup', { password: 'nope' }, cookie);
+    expect(wrongPassword.statusCode).toBe(400);
+    expect(problem(wrongPassword)).toBe('invalid-password');
+
+    const setup = await send('/api/v1/me/two-factor/setup', { password: PASSWORD }, cookie);
+    const { totpUri, recoveryCodes } = setup.json<TwoFactorSetupResponse>();
+    expect(totpUri).toMatch(/^otpauth:\/\/totp\/E-Learning:/);
+    expect(recoveryCodes).toHaveLength(10);
+    for (const code of recoveryCodes) expect(code).toMatch(/^[A-Za-z0-9]{5}-[A-Za-z0-9]{5}$/);
+
+    const wrong = await send('/api/v1/me/two-factor/confirm', { code: wrongCode(totpUri) }, cookie);
+    expect(wrong.statusCode).toBe(400);
+    expect(problem(wrong)).toBe('invalid-code');
+    expect((await fetch('/api/v1/admin/users', cookie)).statusCode).toBe(403);
+
+    const confirm = await send('/api/v1/me/two-factor/confirm', { code: totp(totpUri) }, cookie);
+    expect(confirm.statusCode).toBe(200);
+    expect(confirm.json<SessionResponse>().user.mfaSetupRequired).toBe(false);
+    cookie = jar(confirm, cookie);
+    expect((await fetch('/api/v1/admin/users', cookie)).statusCode).toBe(200);
+
+    const again = await send('/api/v1/me/two-factor/setup', { password: PASSWORD }, cookie);
+    expect(again.statusCode).toBe(409);
+    const actions = await auditActions();
+    expect(actions).toContain('auth.two_factor.setup_started');
+    expect(actions).toContain('auth.two_factor.enabled');
+  });
+
+  it('leaves Learners on password-only sign-in', async () => {
+    const learner = await createUser('LEARNER');
+    const signIn = await send('/api/v1/auth/sign-in', { email: learner.email, password: PASSWORD });
+    expect(signIn.json<SessionResponse>().user.mfaSetupRequired).toBe(false);
+    const setup = await send('/api/v1/me/two-factor/setup', { password: PASSWORD }, jar(signIn));
+    expect(setup.statusCode).toBe(403);
+  });
+
+  it('asks for a code after the password, and takes each recovery code once', async () => {
+    const admin = await createUser('ADMIN');
+    const { uri, codes } = await enrol(admin.email);
+    const credentials = { email: admin.email, password: PASSWORD };
+
+    const step = await send('/api/v1/auth/sign-in', credentials);
+    expect(step.statusCode).toBe(200);
+    expect(step.json<SignInResponse>()).toEqual({ twoFactorRequired: true });
+    expect(step.cookies.find((c) => c.name === 'el.session' && c.value !== '')).toBeUndefined();
+    let cookie = jar(step);
+    expect((await fetch('/api/v1/me', cookie)).statusCode).toBe(401);
+
+    const wrong = await send('/api/v1/auth/two-factor', { code: wrongCode(uri) }, cookie);
+    expect(wrong.statusCode).toBe(401);
+    expect(problem(wrong)).toBe('invalid-code');
+    const right = await send('/api/v1/auth/two-factor', { code: totp(uri) }, cookie);
+    expect(right.statusCode).toBe(200);
+    expect(right.json<SessionResponse>().user).toMatchObject({ id: admin.id, role: 'ADMIN' });
+    cookie = jar(right, cookie);
+    expect((await fetch('/api/v1/admin/users', cookie)).statusCode).toBe(200);
+
+    const recovery = (codes[0] ?? '').replace('-', ' ');
+    const first = jar(await send('/api/v1/auth/sign-in', credentials));
+    expect((await send('/api/v1/auth/two-factor', { code: recovery }, first)).statusCode).toBe(200);
+    const second = jar(await send('/api/v1/auth/sign-in', credentials));
+    const reused = await send('/api/v1/auth/two-factor', { code: recovery }, second);
+    expect(reused.statusCode).toBe(401);
+
+    const noPassword = await send('/api/v1/auth/two-factor', { code: totp(uri) });
+    expect(noPassword.statusCode).toBe(401);
+    expect(problem(noPassword)).toBe('sign-in-expired');
+
+    const actions = await auditActions();
+    expect(actions).toContain('auth.sign_in.code_requested');
+    expect(actions).toContain('auth.sign_in.code_failed');
+    const [success] = await database.db
+      .select({ metadata: auditEvents.metadata })
+      .from(auditEvents)
+      .where(
+        and(
+          eq(auditEvents.action, 'auth.sign_in.succeeded'),
+          sql`${auditEvents.metadata}->>'secondFactor' = 'recovery-code'`,
+        ),
+      );
+    expect(success).toBeDefined();
+  });
+
+  it('allows 5 codes per password step and locks the account after 10 wrong codes', async () => {
+    const admin = await createUser('ADMIN');
+    const { uri } = await enrol(admin.email);
+    const credentials = { email: admin.email, password: PASSWORD };
+    for (let round = 0; round < 2; round += 1) {
+      const cookie = jar(await send('/api/v1/auth/sign-in', credentials));
+      for (let i = 0; i < 5; i += 1) {
+        const res = await send('/api/v1/auth/two-factor', { code: wrongCode(uri) }, cookie);
+        expect(problem(res)).toBe('invalid-code');
+      }
+      if (round === 0) {
+        const sixth = await send('/api/v1/auth/two-factor', { code: totp(uri) }, cookie);
+        expect(problem(sixth)).toBe('sign-in-expired');
+      }
+    }
+    const cookie = jar(await send('/api/v1/auth/sign-in', credentials));
+    const locked = await send('/api/v1/auth/two-factor', { code: totp(uri) }, cookie);
+    expect(locked.statusCode).toBe(429);
+    expect(problem(locked)).toBe('account-locked');
+  });
+
+  it('explains when the stored key cannot be read under another AUTH_SECRET', async () => {
+    const admin = await createUser('ADMIN');
+    const { uri } = await enrol(admin.email);
+    const rotated = await makeApp(ORIGIN, true); // new random AUTH_SECRET
+    try {
+      const credentials = { email: admin.email, password: PASSWORD };
+      const step = await rotated.inject({
+        method: 'POST',
+        url: '/api/v1/auth/sign-in',
+        payload: credentials,
+        headers: { origin: ORIGIN },
+      });
+      const res = await rotated.inject({
+        method: 'POST',
+        url: '/api/v1/auth/two-factor',
+        payload: { code: totp(uri) },
+        headers: { origin: ORIGIN, cookie: jar(step) },
+      });
+      expect(res.statusCode).toBe(500);
+      expect(problem(res)).toBe('two-factor-unavailable');
+      expect(res.json<ProblemDetails>().detail).toMatch(/reset your two-step sign-in/);
+    } finally {
+      await rotated.close();
+    }
+  });
+
+  it('lets an operator reset the factor, signing the Admin out everywhere', async () => {
+    const admin = await createUser('ADMIN');
+    const { cookie } = await enrol(admin.email);
+    expect(await resetSecondFactor(database, admin.email.toUpperCase())).toBe('reset');
+    expect((await fetch('/api/v1/me', cookie)).statusCode).toBe(401);
+    const signIn = await send('/api/v1/auth/sign-in', { email: admin.email, password: PASSWORD });
+    expect(signIn.json<SessionResponse>().user.mfaSetupRequired).toBe(true);
+    expect(await auditActions()).toContain('auth.two_factor.reset');
+    expect(await resetSecondFactor(database, 'nobody@example.test')).toBe('not-found');
+  });
+
+  it('purges what abandoned two-step sign-ins leave behind once expired', async () => {
+    const admin = await createUser('ADMIN');
+    await enrol(admin.email);
+    await send('/api/v1/auth/sign-in', { email: admin.email, password: PASSWORD });
+    const pending = sql`select count(*)::int as n from verifications`;
+    const count = async () => (await database.db.execute<{ n: number }>(pending)).rows[0]?.n;
+    expect(await count()).toBeGreaterThan(0);
+    await owner.query(`update verifications set expires_at = now() - interval '1 minute'`);
+    await purgeExpired({ database });
+    expect(await count()).toBe(0);
   });
 });

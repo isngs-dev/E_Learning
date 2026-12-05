@@ -11,6 +11,7 @@ import {
 } from './jobs/queues.ts';
 import { loggerOptions } from './lib/logger.ts';
 import { createMailer } from './lib/mailer.ts';
+import { clamavScanner, skipScan } from './lib/malware-scan.ts';
 import { createStorage } from './lib/storage.ts';
 import { anthropicProvider } from './modules/ai/provider.ts';
 import { runAnalysis } from './modules/ai/service.ts';
@@ -66,8 +67,13 @@ try {
   await boss.work(QUEUES.purgeExpired, () => purgeExpired(deps));
   await boss.schedule(QUEUES.purgeExpired, '17 * * * *');
   const uploadDeps = { database, storage, logger };
+  const scan =
+    config.MALWARE_SCAN === 'clamav'
+      ? clamavScanner({ host: config.CLAMAV_HOST, port: config.CLAMAV_PORT })
+      : skipScan;
+  if (config.MALWARE_SCAN === 'off') logger.warn('malware scanning is off (development only)');
   await boss.work<VerifyUploadJob>(QUEUES.verifyUpload, async ([job]) => {
-    if (job) await verifyUpload(uploadDeps, job.data);
+    if (job) await verifyUpload({ ...uploadDeps, scan }, job.data);
   });
   await boss.work(QUEUES.purgeUploads, () => purgeAbandonedUploads(uploadDeps));
   await boss.schedule(QUEUES.purgeUploads, '41 * * * *');

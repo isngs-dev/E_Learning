@@ -32,6 +32,8 @@ export const users = pgTable(
     role: userRole().notNull(),
     status: userStatus().notNull().default('INVITED'),
     lastSignInAt: timestamp({ withTimezone: true }),
+    /** Set by Better Auth once a second factor is confirmed (D-35). */
+    twoFactorEnabled: boolean().notNull().default(false),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -55,6 +57,25 @@ export const sessions = pgTable(
   },
   (t) => [index().on(t.userId), index().on(t.expiresAt)],
 );
+
+/**
+ * Better Auth two-factor secrets (D-35). The TOTP secret and recovery codes are stored
+ * encrypted with AUTH_SECRET; one row per user.
+ */
+export const twoFactors = pgTable('two_factors', {
+  id: primaryId(),
+  secret: text().notNull(),
+  backupCodes: text().notNull(),
+  userId: uuid()
+    .notNull()
+    .unique()
+    .references(() => users.id, { onDelete: 'restrict' }),
+  verified: boolean().notNull().default(false),
+  failedVerificationCount: integer().notNull().default(0),
+  lockedUntil: timestamp({ withTimezone: true }),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+});
 
 /** Better Auth accounts. Email + password users have one `credential` account. */
 export const accounts = pgTable(

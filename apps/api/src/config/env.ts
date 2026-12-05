@@ -35,6 +35,11 @@ const ApiSchema = BaseSchema.extend({
   AUTH_SECRET: z.string().min(32),
   /** Set to true when running behind a trusted reverse proxy (e.g. Render). */
   TRUST_PROXY: booleanString,
+  /** D-35: Admins must set up an authenticator app. Always on in production. */
+  ADMIN_MFA_REQUIRED: z
+    .enum(['true', 'false'])
+    .default('true')
+    .transform((value) => value === 'true'),
   /** Absolute path of the built web app. When set, the API serves it (same-origin deploy). */
   WEB_DIST_DIR: z.string().min(1).optional(),
 });
@@ -54,6 +59,10 @@ const WorkerSchema = BaseSchema.extend({
     .default('claude-haiku-5-5'),
   /** Anthropic API key (secret). When unset, the SDK's own credential lookup is used. */
   ANTHROPIC_API_KEY: z.string().min(1).optional(),
+  /** D-37: uploads are scanned by ClamAV before they become available. */
+  MALWARE_SCAN: z.enum(['clamav', 'off']).default('off'),
+  CLAMAV_HOST: z.string().min(1).default('127.0.0.1'),
+  CLAMAV_PORT: z.coerce.number().int().min(1).max(65535).default(3310),
 });
 
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
@@ -101,9 +110,25 @@ function parse<T>(schema: z.ZodType<T>, env: NodeJS.ProcessEnv): T {
  * Error messages name the offending variables but never echo their values.
  */
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
-  return parse(ApiSchema.refine(httpsInProduction, httpsMessage), env);
+  return parse(
+    ApiSchema.refine(httpsInProduction, httpsMessage).refine(
+      (c) => c.NODE_ENV !== 'production' || c.ADMIN_MFA_REQUIRED,
+      { error: 'ADMIN_MFA_REQUIRED cannot be false in production' },
+    ),
+    env,
+  );
 }
 
 export function loadWorkerConfig(env: NodeJS.ProcessEnv = process.env): WorkerConfig {
-  return parse(WorkerSchema.refine(httpsInProduction, httpsMessage), env);
+  return parse(
+    WorkerSchema.refine(httpsInProduction, httpsMessage).refine(
+      // Loopback only (local E2E runs), as for https above: nothing else can upload to it.
+      (c) =>
+        c.NODE_ENV !== 'production' ||
+        c.MALWARE_SCAN === 'clamav' ||
+        isLoopbackHost(new URL(c.PUBLIC_ORIGIN).hostname),
+      { error: 'MALWARE_SCAN must be clamav in production' },
+    ),
+    env,
+  );
 }
