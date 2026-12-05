@@ -2,7 +2,7 @@
 
 ## Current sprint
 
-**Sprint 10: Performance** (branch `sprint-10/performance`). Status: **IMPLEMENTED, awaiting review.** Not yet committed or pushed; CI has not run on this sprint.
+**Sprint 10: Performance** (branch `sprint-10/performance`). Status: **CLOSED.** Commit `774f0e6` on `main`, CI green (run 47523876360, 2026-12-05).
 
 - **Plan, stories and acceptance criteria:** `docs/sprints/SPRINT_10_PLAN.md`.
 - **Evidence:** `docs/ops/PRODUCTION_READINESS.md` §5.1.
@@ -18,6 +18,13 @@
 | Responses identical before and after on same data | Done: 522 recorded responses byte-identical, Sprint 9 build against Sprint 10 build         |
 | Load test re-run at the Sprint 9 paces            | Done locally (PRODUCTION_READINESS.md §5.1)                                                 |
 | All release-blocking tests pass                   | See tests below                                                                             |
+
+## After Sprint 10: AI suggestions switched on locally (2026-12-05)
+
+- The Sprint 7 AI analysis needed no code change. The request shape (`claude-haiku-5-5`, structured output, medium effort, refusal handling) matches the current API.
+- Live check with your key, on the isolated test database only (synthetic learners): two analyses, one through the worker directly and one from the Admin screen. Both came back valid and waiting for review, about 7 s and $0.0006 each.
+- `AI_ENABLED=true` added to your local `.env`; your key stays there and out of git.
+- Staging and production keep AI off until your organisation accepts Anthropic's data-processing terms (D-19).
 
 ## Previous sprints
 
@@ -89,4 +96,4 @@ No database migration in this sprint.
 
 ## Next permitted step
 
-You review Sprint 10 and ask for a commit and push; CI must then pass on GitHub. Staging and production remain blocked on D-28 and D-29, staging UAT and explicit deployment approval.
+Sprint 10 is closed. `Sprints.md` has no Sprint 11: the next sprint needs your scope. Staging and production remain blocked on D-28 and D-29, staging UAT and explicit deployment approval.

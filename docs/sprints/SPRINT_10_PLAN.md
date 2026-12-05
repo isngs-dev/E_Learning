@@ -1,6 +1,6 @@
 # Sprint 10 plan: performance
 
-Status: **IMPLEMENTED, awaiting review** (branch `sprint-10/performance`, started 2026-12-05 after Sprint 9 CI passed on `main`, run 47513023400). Results: `SPRINT_STATUS.md`; evidence: `docs/ops/PRODUCTION_READINESS.md` §5.
+Status: **CLOSED** (commit `774f0e6`, CI run 47523876360; branch `sprint-10/performance`, started 2026-12-05 after Sprint 9 CI passed on `main`, run 47513023400). Results: `SPRINT_STATUS.md`; evidence: `docs/ops/PRODUCTION_READINESS.md` §5.
 
 ## 1. Goal
 
