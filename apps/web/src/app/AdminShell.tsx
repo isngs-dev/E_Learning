@@ -1,5 +1,6 @@
 import {
   BooksIcon,
+  ChartBarIcon,
   ClipboardTextIcon,
   ExamIcon,
   PulseIcon,
@@ -11,6 +12,7 @@ import { RequireRole } from './RequireRole.tsx';
 import { Shell, type NavItem } from './Shell.tsx';
 
 const ADMIN_NAV: readonly NavItem[] = [
+  { to: '/admin/dashboard', label: 'Dashboard', icon: ChartBarIcon },
   { to: '/admin/courses', label: 'Courses', icon: BooksIcon },
   { to: '/admin/grading', label: 'Grading', icon: ExamIcon },
   { to: '/admin/enrolments', label: 'Enrolments', icon: ClipboardTextIcon },
@@ -23,7 +25,7 @@ const ADMIN_NAV: readonly NavItem[] = [
 export function AdminShell() {
   return (
     <RequireRole role="ADMIN">
-      {(user) => <Shell user={user} nav={ADMIN_NAV} layout="sidebar" home="/admin/courses" />}
+      {(user) => <Shell user={user} nav={ADMIN_NAV} layout="sidebar" home="/admin/dashboard" />}
     </RequireRole>
   );
 }

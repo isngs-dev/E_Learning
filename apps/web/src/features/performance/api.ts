@@ -1,9 +1,12 @@
 import {
+  AdminDashboardSchema,
   AiAnalysesResponseSchema,
   AiAnalysisSchema,
+  CertificateSchema,
   CoursePerformanceSchema,
   LearnerPerformanceSchema,
 } from '@elearning/contracts';
+import { z } from 'zod';
 import { keepPreviousData, queryOptions } from '@tanstack/react-query';
 import { getJson, postJson, queryString } from '../../lib/api-client.ts';
 
@@ -47,3 +50,27 @@ export const requestAiAnalysis = (enrolmentId: string) =>
 
 export const reviewAiAnalysis = (id: string, decision: 'approve' | 'reject') =>
   postJson(`/api/v1/admin/ai-analyses/${enc(id)}/${decision}`, {}, AiAnalysisSchema);
+
+export const adminDashboardQuery = () =>
+  queryOptions({
+    queryKey: ['admin', 'dashboard'],
+    queryFn: ({ signal }) =>
+      getJson('/api/v1/admin/dashboard', { schema: AdminDashboardSchema, signal }),
+  });
+
+const EnrolmentCertificateSchema = z.object({ certificate: CertificateSchema.nullable() });
+
+export const enrolmentCertificateQuery = (enrolmentId: string) =>
+  queryOptions({
+    queryKey: ['admin', 'certificate', enrolmentId],
+    queryFn: ({ signal }) =>
+      getJson(`/api/v1/admin/enrolments/${enc(enrolmentId)}/certificate`, {
+        schema: EnrolmentCertificateSchema,
+        signal,
+      }),
+  });
+
+export const revokeCertificate = (id: string, reason: string) =>
+  postJson(`/api/v1/admin/certificates/${enc(id)}/revoke`, { reason }, CertificateSchema);
+
+export const adminCertificatePdfUrl = (id: string) => `/api/v1/admin/certificates/${enc(id)}/pdf`;

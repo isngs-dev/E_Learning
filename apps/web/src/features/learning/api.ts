@@ -2,6 +2,7 @@ import {
   LearnerAssessmentSchema,
   LearnerCourseListResponseSchema,
   LearnerCourseSchema,
+  LearnerResultsSchema,
   SavedResponseSchema,
   type Answer,
 } from '@elearning/contracts';
@@ -24,6 +25,20 @@ export const myCourseQuery = (id: string) =>
         signal,
       }),
   });
+
+export const myResultsQuery = (courseId: string) =>
+  queryOptions({
+    queryKey: ['learner', 'courses', courseId, 'results'],
+    queryFn: ({ signal }) =>
+      getJson(`/api/v1/learner/courses/${encodeURIComponent(courseId)}/results`, {
+        schema: LearnerResultsSchema,
+        signal,
+      }),
+  });
+
+/** Same-origin download of the learner's own certificate. */
+export const myCertificatePdfUrl = (id: string) =>
+  `/api/v1/learner/certificates/${encodeURIComponent(id)}/pdf`;
 
 /** Marks a resource complete, or undoes it (D-12). */
 export const setResourceCompleted = (resourceId: string, completed: boolean) => {

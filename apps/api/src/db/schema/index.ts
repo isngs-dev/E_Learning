@@ -6,3 +6,4 @@ export * from './assessments.ts';
 export * from './attempts.ts';
 export * from './progress.ts';
 export * from './ai.ts';
+export * from './certificates.ts';

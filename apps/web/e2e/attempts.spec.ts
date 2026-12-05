@@ -489,3 +489,123 @@ test.describe('progress and performance', () => {
     await learner.context.close();
   });
 });
+
+test.describe('dashboards and certificates', () => {
+  test('a learner earns and downloads a certificate, anyone can check it, and an Admin sees it on the dashboard', async ({
+    page,
+    browser,
+  }, testInfo) => {
+    test.setTimeout(120_000);
+    const tag = randomUUID().slice(0, 6);
+    const title = `First Aid ${tag}`;
+    const { courseId, objectiveId } = await publishedCourse(page.request, title);
+    const [file] = await sql<{ id: string }>(
+      `insert into file_objects (storage_key, original_filename, mime_type, size_bytes, status, uploaded_by)
+       select $1, 'Aid.pdf', 'application/pdf', 10, 'AVAILABLE', id from users
+       where email = 'first-admin@example.test' returning id`,
+      [`e2e/${randomUUID()}`],
+    );
+    await sql(
+      `insert into learning_resources (topic_id, file_object_id, title, kind, position)
+       select t.id, $2, 'Recovery position', 'PDF', 1 from topics t
+       join modules m on m.id = t.module_id where m.course_id = $1`,
+      [courseId, file?.id],
+    );
+    const post = await publish(
+      page.request,
+      courseId,
+      'COURSE_POST',
+      'First aid check',
+      [extinguisher],
+      objectiveId,
+    );
+    const learner = await enrolledLearner(browser, page.request, testInfo, courseId, 'Kit Learner');
+    const l = learner.page;
+
+    // The learner dashboard before anything is done.
+    await l.goto('/learner/courses');
+    const card = l.getByRole('listitem').filter({ hasText: title });
+    await expect(card).toContainText('Progress 0% · 0 of 2 done');
+    await expect(card).toContainText('1 assessment to take');
+    await expectNoAccessibilityViolations(l);
+    await expectNoHorizontalScroll(l);
+
+    // Pass the post-assessment through the API (attempt screens are covered above).
+    const view = await api<{ attempt: { id: string; items: { id: string }[] } }>(
+      l.request,
+      'post',
+      `/api/v1/learner/assessments/${post}/attempts`,
+    );
+    await api(
+      l.request,
+      'put',
+      `/api/v1/learner/attempts/${view.attempt.id}/responses/${view.attempt.items[0]?.id ?? ''}`,
+      { answer: { type: 'SINGLE_CHOICE', optionId: co2.id } },
+    );
+    await api(l.request, 'post', `/api/v1/learner/attempts/${view.attempt.id}/submit`);
+
+    await card.getByRole('link', { name: title }).click();
+    const certificate = l.getByRole('region', { name: /^Certificate/ });
+    await expect(certificate).toContainText('passed the final course assessment');
+    const results = l.getByRole('region', { name: 'Your results' });
+    await expect(results).toContainText('Use the right extinguisher');
+    await expect(results).toContainText('Strength');
+    await l.getByRole('checkbox', { name: 'Completed: Recovery position' }).focus();
+    await l.keyboard.press('Space');
+    await expect(certificate).toContainText('Issued');
+    const reference = /EL(-[0-9A-Z]{4}){3}/.exec((await certificate.textContent()) ?? '')?.[0];
+    expect(reference).toBeDefined();
+    const download = l.waitForEvent('download');
+    await certificate.getByRole('link', { name: 'Download certificate (PDF)' }).click();
+    expect((await download).suggestedFilename()).toBe(`certificate-${reference ?? ''}.pdf`);
+    await expectNoAccessibilityViolations(l);
+    await expectNoHorizontalScroll(l);
+    await l.goto('/learner/courses');
+    await expect(card).toContainText('Certificate issued');
+    await expect(card).toContainText('No assessments to take right now');
+
+    // Public check, signed out (D-25).
+    const visitorContext = await browser.newContext({ storageState: { cookies: [], origins: [] } });
+    const visitor = await visitorContext.newPage();
+    await visitor.goto('/verify');
+    await visitor.getByLabel('Certificate reference').fill((reference ?? '').toLowerCase());
+    await visitor.getByRole('button', { name: 'Check' }).click();
+    const checked = visitor.getByRole('region', { name: /^Certificate EL-/ });
+    await expect(checked).toContainText('Valid');
+    await expect(checked).toContainText('Kit Learner');
+    await expect(checked).toContainText(title);
+    await expect(checked).not.toContainText('@');
+    await expectNoAccessibilityViolations(visitor);
+    await expectNoHorizontalScroll(visitor);
+    await visitor.goto('/verify/EL-0000-0000-0000');
+    await expect(visitor.getByText('No certificate has the reference')).toBeVisible();
+
+    // Admin dashboard and revocation.
+    await page.goto('/admin');
+    await expect(page.getByRole('heading', { level: 1, name: 'Dashboard' })).toBeVisible();
+    const row = page
+      .getByRole('region', { name: /^Courses:/ })
+      .getByRole('row', { name: new RegExp(title) });
+    await expect(row).toContainText('100.00%');
+    await expect(row).toContainText('1 of 1');
+    await expectNoAccessibilityViolations(page);
+    await expectNoHorizontalScroll(page);
+    await row.getByRole('link', { name: title }).click();
+    await page.getByRole('link', { name: 'Kit Learner' }).click();
+    const section = page.getByRole('region', { name: 'Certificate' });
+    await expect(section).toContainText(reference ?? '');
+    await section.getByRole('button', { name: 'Revoke…' }).click();
+    const dialog = page.getByRole('alertdialog', { name: 'Revoke this certificate?' });
+    await dialog.getByLabel('Reason').fill('Recorded against the wrong learner');
+    await expectNoAccessibilityViolations(page);
+    await dialog.getByRole('button', { name: 'Revoke certificate' }).click();
+    await expect(section).toContainText('Revoked');
+    await expect(section).toContainText('Recorded against the wrong learner');
+    await visitor.goto(`/verify/${reference ?? ''}`);
+    await expect(checked).toContainText('Revoked');
+    await l.reload();
+    await expect(card).toContainText('Certificate revoked');
+    await visitorContext.close();
+    await learner.context.close();
+  });
+});

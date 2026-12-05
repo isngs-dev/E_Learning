@@ -1,6 +1,6 @@
 import type { LearnerCourse, LearnerCourseSummary, ResourceKind } from '@elearning/contracts';
 import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
-import type { Database } from '../../db/client.ts';
+import type { Database, Db } from '../../db/client.ts';
 import {
   courses,
   enrolments,
@@ -13,7 +13,8 @@ import {
 import { AppError } from '../../lib/errors.ts';
 import type { Storage } from '../../lib/storage.ts';
 import { courseProgress } from '../attempts/service.ts';
-import { learnerProgress } from '../performance/service.ts';
+import { learnerProgress, learnerResults } from '../performance/service.ts';
+import { certificatesOf, issueIfEligible } from '../certificates/service.ts';
 import { learnerInsight } from '../ai/service.ts';
 
 const NOT_FOUND = new AppError(404, 'not-found', 'This item does not exist.');
@@ -141,6 +142,7 @@ export async function setResourceCompletion(
       .insert(resourceCompletions)
       .values({ enrolmentId: row.enrolmentId, resourceId })
       .onConflictDoNothing();
+    await issueIfEligible(db, row.enrolmentId);
   } else {
     await db
       .delete(resourceCompletions)
@@ -162,17 +164,69 @@ const summaryColumns = {
   enrolledAt: enrolments.enrolledAt,
 };
 
+const OPEN_STATES = new Set(['AVAILABLE', 'IN_PROGRESS']);
+
+/** Progress, open assessments and certificate: the learner's dashboard figures for a course. */
+async function dashboardFigures(db: Db, learnerId: string, courseId: string, enrolmentId: string) {
+  const progress = await courseProgress(db, learnerId, courseId);
+  const done = await learnerProgress(db, courseId, enrolmentId);
+  return {
+    gates: progress,
+    done,
+    progress: done.course,
+    openAssessments: progress.assessments.filter((a) => OPEN_STATES.has(a.summary.state)).length,
+    certificate: (await certificatesOf(db, [enrolmentId])).get(enrolmentId) ?? null,
+  };
+}
+
+/** The learner dashboard (R-DSH-02): every current course with its figures. */
+// ponytail: a few queries per course; fine for a learner's handful of courses, batch them if that grows.
 export async function listLearnerCourses(
   database: Database,
   learnerId: string,
 ): Promise<LearnerCourseSummary[]> {
-  const rows = await database.db
-    .select(summaryColumns)
+  const { db } = database;
+  const rows = await db
+    .select({ ...summaryColumns, enrolmentId: enrolments.id })
     .from(courses)
     .innerJoin(enrolments, eq(enrolments.courseId, courses.id))
     .where(and(eq(enrolments.learnerId, learnerId), VISIBLE_COURSE, CURRENT_ENROLMENT))
     .orderBy(asc(courses.title), asc(courses.id));
-  return rows.map((row) => ({ ...row, enrolledAt: row.enrolledAt.toISOString() }));
+  return Promise.all(
+    rows.map(async ({ enrolmentId, ...row }) => {
+      const { progress, openAssessments, certificate } = await dashboardFigures(
+        db,
+        learnerId,
+        row.id,
+        enrolmentId,
+      );
+      return {
+        ...row,
+        enrolledAt: row.enrolledAt.toISOString(),
+        progress,
+        openAssessments,
+        certificate,
+      };
+    }),
+  );
+}
+
+/** The learner's own pre/post and objective figures for one course (released results only). */
+export async function getLearnerResults(database: Database, learnerId: string, courseId: string) {
+  const [row] = await database.db
+    .select({ enrolmentId: enrolments.id })
+    .from(enrolments)
+    .innerJoin(courses, eq(courses.id, enrolments.courseId))
+    .where(
+      and(
+        eq(enrolments.courseId, courseId),
+        eq(enrolments.learnerId, learnerId),
+        VISIBLE_COURSE,
+        CURRENT_ENROLMENT,
+      ),
+    );
+  if (row === undefined) throw NOT_FOUND;
+  return learnerResults(database.db, courseId, row.enrolmentId);
 }
 
 export async function getLearnerCourse(
@@ -195,8 +249,8 @@ export async function getLearnerCourse(
     );
   if (row === undefined) throw NOT_FOUND;
   const { enrolmentId, ...course } = row;
-  const progress = await courseProgress(db, learnerId, courseId);
-  const done = await learnerProgress(db, courseId, enrolmentId);
+  const figures = await dashboardFigures(db, learnerId, courseId, enrolmentId);
+  const { gates: progress, done } = figures;
 
   const moduleRows = await db
     .select({ id: modules.id, title: modules.title, description: modules.description })
@@ -243,7 +297,9 @@ export async function getLearnerCourse(
   return {
     ...course,
     enrolledAt: course.enrolledAt.toISOString(),
-    progress: done.course,
+    progress: figures.progress,
+    openAssessments: figures.openAssessments,
+    certificate: figures.certificate,
     insight: await learnerInsight(db, enrolmentId),
     assessments: progress.assessments.map((a) => a.summary),
     modules: moduleRows.map((m) => {

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { LearnerAssessmentSummarySchema } from './attempts.ts';
 import { LearnerInsightSchema } from './ai.ts';
+import { CertificateSchema } from './certificates.ts';
 
 const MIB = 1_048_576;
 
@@ -198,6 +199,11 @@ export const LearnerCourseSummarySchema = z.object({
   summary: z.string(),
   status: CourseStatusSchema,
   enrolledAt: z.iso.datetime({ offset: true }),
+  progress: ProgressSchema,
+  /** Assessments the learner can start or continue now. */
+  openAssessments: z.number().int().min(0),
+  /** Issued or revoked; null until the criteria are met (D-07). */
+  certificate: CertificateSchema.nullable(),
 });
 
 export const LearnerCourseListResponseSchema = z.object({
@@ -215,7 +221,6 @@ export const LearnerCourseSchema = LearnerCourseSummarySchema.extend({
     }),
   ),
   assessments: z.array(LearnerAssessmentSummarySchema),
-  progress: ProgressSchema,
   /** The latest AI analysis an Admin approved (D-05); advisory only. */
   insight: LearnerInsightSchema.nullable(),
 });

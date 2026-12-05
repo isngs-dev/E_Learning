@@ -1,4 +1,5 @@
 import {
+  AdminDashboardSchema,
   CoursePerformanceQuerySchema,
   CoursePerformanceSchema,
   IdParamsSchema,
@@ -6,6 +7,7 @@ import {
 } from '@elearning/contracts';
 import type { FastifyPluginCallbackZod } from 'fastify-type-provider-zod';
 import type { Database } from '../../db/client.ts';
+import { adminDashboard } from './dashboard.ts';
 import { coursePerformance, enrolmentPerformance } from './service.ts';
 
 export interface PerformanceRouteOptions {
@@ -19,6 +21,19 @@ export const performanceRoutes: FastifyPluginCallbackZod<PerformanceRouteOptions
 ) => {
   const admin = { access: 'admin' as const };
   const tags = ['performance'];
+
+  app.get(
+    '/api/v1/admin/dashboard',
+    {
+      config: admin,
+      schema: {
+        summary: 'Overview of learners, courses, enrolments, results and certificates',
+        tags,
+        response: { 200: AdminDashboardSchema },
+      },
+    },
+    async () => adminDashboard(database.db),
+  );
 
   app.get(
     '/api/v1/admin/courses/:id/performance',

@@ -19,6 +19,8 @@ import { STAGE_LABELS } from '../assessments/labels.ts';
 import { formatBytes, KIND_LABELS } from '../courses/labels.ts';
 import { InsightView } from '../performance/InsightView.tsx';
 import { learnerFileUrl, myCourseQuery, setResourceCompleted } from './api.ts';
+import { CertificatePanel } from './CertificatePanel.tsx';
+import { MyResults } from './MyResults.tsx';
 import { assessmentStatus, resultText } from './labels.ts';
 import styles from './Learning.module.css';
 
@@ -292,6 +294,11 @@ export function LearnerCoursePage() {
           </p>
         </section>
       )}
+      <CertificatePanel
+        certificate={data.certificate}
+        awardsCertificate={stage('COURSE_POST').length > 0}
+      />
+      <MyResults courseId={data.id} />
       {data.insight !== null && (
         <section className={styles.panel} aria-labelledby="insight-heading">
           <h2 id="insight-heading" className={styles.progressLabel}>

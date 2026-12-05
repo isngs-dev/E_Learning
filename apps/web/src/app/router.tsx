@@ -37,6 +37,13 @@ export const router = createBrowserRouter([
               Component: (await import('../features/auth/SetPasswordPage.tsx')).SetPasswordPage,
             }),
           },
+          {
+            path: 'verify/:reference?',
+            lazy: async () => ({
+              Component: (await import('../features/certificates/VerifyCertificatePage.tsx'))
+                .VerifyCertificatePage,
+            }),
+          },
           { path: '*', element: <NotFoundPage /> },
         ],
       },
@@ -44,7 +51,14 @@ export const router = createBrowserRouter([
         path: 'admin',
         lazy: async () => ({ Component: (await import('./AdminShell.tsx')).AdminShell }),
         children: [
-          { index: true, element: <Navigate to="courses" replace /> },
+          { index: true, element: <Navigate to="dashboard" replace /> },
+          {
+            path: 'dashboard',
+            lazy: async () => ({
+              Component: (await import('../features/performance/AdminDashboardPage.tsx'))
+                .AdminDashboardPage,
+            }),
+          },
           {
             path: 'courses',
             lazy: async () => ({

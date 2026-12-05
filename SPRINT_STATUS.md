@@ -2,24 +2,28 @@
 
 ## Current sprint
 
-**Sprint 7: AI-assisted analysis** (branch `sprint-7/ai-analysis`). Status: **IMPLEMENTED, awaiting review.** All local exit gates pass (below). Not yet committed or pushed; CI has not run on this sprint.
+**Sprint 8: Dashboards, reporting and certificates** (branch `sprint-8/dashboards-certificates`). Status: **IMPLEMENTED, awaiting review.** Local exit gates below. Not yet committed or pushed; CI has not run on this sprint.
 
-Plan, stories and acceptance criteria: `docs/sprints/SPRINT_7_PLAN.md`. Data flow and privacy review: `docs/adr/0007-ai-boundary.md`. Decisions approved 2026-12-05:
+Plan, stories and acceptance criteria: `docs/sprints/SPRINT_8_PLAN.md`. Decisions approved 2026-12-05:
 
-- D-05: an Admin reviews first; the learner sees only an analysis an Admin approved.
-- D-19: Anthropic, model Claude Haiku 5.5 (`claude-haiku-5-5`); an Admin requests each analysis; monthly cap per environment, default $50. **AI stays off (`AI_ENABLED=false`) until the organisation accepts Anthropic's data-processing terms.**
-- D-45: what is sent to the provider (no names, emails, batches, answer keys or rubrics).
+- D-07: the system issues a certificate automatically when every required resource is marked complete and the latest graded course post-assessment passed and was shown to the learner. An Admin may revoke one with a reason.
+- D-11: reports stay on-screen only (ADR 0010).
+- D-25: public verification shows reference, learner name, course title, issue date and status only.
+- Template: one neutral built-in design until branding (D-24) is supplied.
+
+Proposed, needs your confirmation: **D-46**, course completion on dashboards means a valid certificate. The enrolment status is not changed, because a completed enrolment would close the learner's remaining assessments.
 
 ## Exit criteria
 
 | Criterion | State |
 | --- | --- |
-| AI output cannot modify marks or benchmark status | Done: the AI module writes only `ai_analyses` (boundary unit test); integration test confirms the attempt result is unchanged after analyses |
-| Schema validation, prompt-injection tests and privacy review pass | Done: structured output plus Zod validation (invalid replies stored, never shown); injection unit and integration tests; privacy review in ADR 0007 |
-| AI unavailability does not block core learning workflows | Done: provider failures are stored as failed; learner course, results and performance keep working (integration); E2E runs with AI switched off |
+| Dashboard metrics reconcile with source records | Done: integration test compares every total with SQL counts and every course row with the course analytics page |
+| Certificates are issued only when configured criteria are met | Done: unit tests for every eligibility branch; integration tests for fail, held result, missing post-assessment, release, undo and redo; a database trigger blocks edits and deletes |
+| Learners cannot access another learner's report or certificate | Done: integration tests (other learner 404, signed-out 401, wrong role 403, results only through own enrolment) |
 
 ## Previous sprints
 
+- **Sprint 7: AI-assisted analysis.** CLOSED. Commit `df87989` on `main`, CI green (run 47498263568, 2026-12-05).
 - **Sprint 6: Progress, scoring and benchmarks.** CLOSED. Commit `4065e0b` on `main`, CI green (run 47492862500, 2026-12-05).
 - **Sprint 5: Learner assessment experience.** CLOSED. Commit `a945b65`, CI green (run 47482602867).
 - **Sprint 4: Assessment authoring and configuration.** CLOSED. Commit `b38c311`, CI green.
@@ -31,11 +35,11 @@ Plan, stories and acceptance criteria: `docs/sprints/SPRINT_7_PLAN.md`. Data flo
 
 | Story | State | Evidence |
 | --- | --- | --- |
-| S7.1 Request an analysis | Done | "Generate AI analysis" on the learner performance page queues a worker job. Refused when AI is off, nothing is graded yet, the budget is used up, or one is already being prepared. A request whose job was lost stops blocking after 15 minutes. Audited |
-| S7.2 Data minimisation | Done | Only course, objectives, figures and graded questions with the learner's answers; long text shortened; learner text escaped inside a labelled data block |
-| S7.3 Output, failures, cost | Done | Strict schema; failures stored as unavailable, refused or invalid output without retry loops; provenance (model, prompt version, input hash, tokens, estimated cost); monthly cap |
-| S7.4 Review | Done | Approve or reject once, audited; the learner sees the latest approved analysis as "Study suggestions", labelled as AI-generated and checked by an administrator |
-| S7.5 Boundary | Done | Write boundary test; learning unaffected when AI fails or is off |
+| S8.1 Admin dashboard | Done | `/admin/dashboard` (now the Admin home): totals for learners, courses, enrolments, certificates and grading; one row per published or deactivated course built from the course analytics summary, linking to course, batch and individual figures |
+| S8.2 Learner dashboard | Done | My courses shows progress, assessments open now and the certificate. The course page adds "Your results" (before/after and objective strengths) from released results only, and the certificate panel |
+| S8.3 Certificate issuance | Done | Checked after resource completion, full grading and result release, in the same transaction; once per enrolment; random reference; name and title kept as at issue; audited |
+| S8.4 Certificate access | Done | Learner downloads their own PDF; Admin sees, downloads and revokes (reason, audited, final); public `/verify` page with five fields, 30 checks a minute per address |
+| S8.5 Reports | Done (not built by decision) | D-11: on-screen only |
 
 ## Tests and results (run 2026-12-05, local, Windows 11)
 
@@ -45,56 +49,56 @@ Plan, stories and acceptance criteria: `docs/sprints/SPRINT_7_PLAN.md`. Data flo
 | `npm run typecheck` | PASS (contracts, API, web) |
 | `npm run lint` | PASS (0 warnings) |
 | `npm run check:contrast` | PASS |
-| `npm test` (unit) | PASS: 120/120 (6 new) |
-| `npm run test:integration` (Postgres 18 + SeaweedFS) | PASS: 86/86 (2 new journeys) |
+| `npm test` (unit) | PASS: 131/131 (11 new) |
+| `npm run test:integration` (Postgres 18 + SeaweedFS) | PASS: 90/90 (4 new) |
 | `npm run build` | PASS |
-| `npm run test:e2e` (3 viewports) | PASS: 92 passed, 5 skipped by design. The extended performance journey was rerun on its own after the last change: 3/3 |
+| `npm run test:e2e` (3 viewports) | PASS: 95 passed, 5 skipped by design. Earlier full runs found two Admin-home assertions still expecting Courses, and a dashboard that loaded too slowly once the test database held many courses (fixed, below); one Sprint 4 tablet test hit a teardown timeout once and passed on rerun |
 | `npm audit --audit-level=high --omit=dev` | PASS: 0 high or critical; the same 4 moderate findings |
-| gitleaks | Git history: no leaks. Working folder: findings only in git-ignored local files (`.env`, `apps/web/e2e/.auth/`, the leftover `.claude/worktrees/` folder); none in tracked or changed files |
-| Docker image | Builds: 640 MB (Sprint 6: 602 MB; the Anthropic SDK and its dependencies) |
-| `npm run db:migrate` (your dev database) | Applied `0009` (one new table, `ai_analyses`, and the `ai.analyse` job queue); no data changed |
+| gitleaks (all 53 changed files) | PASS: no findings |
+| Docker image | Builds: 658 MB (Sprint 7: 640 MB; PDFKit and the font files). A certificate renders inside the image |
+| `npm run db:migrate` (your dev database) | Applied `0010` (one new table, `certificates`, and its guard trigger); no data changed |
 
-No call was made to the real Anthropic API: tests use a stand-in provider, and AI is off in every environment.
+**Unit tests cover:** each eligibility rule (all met, no required resources, a resource missing, no post-assessment, not graded, failed, held, withdrawn); reference format, randomness and alphabet; normalising a typed reference and rejecting injection text; font-run splitting; a one-page A4 landscape PDF for names in Latin, Polish, Greek, Cyrillic and Vietnamese scripts.
 
-**Unit tests cover:** cost per model and rate card (Haiku's dearer card above 100K-token prompts, rounding up); the budget boundary and month start; no answer keys or rubrics in the data, right/wrong and shortening; a learner answer that tries to close the data block stays escaped and round-trips; schema validation rejects malformed, extra-long and incomplete replies; the AI module writes only `ai_analyses`.
+**Integration tests cover:** progress and open assessments on My courses; no certificate after passing until the last required resource is done; issued once, kept when a resource is undone and redone; PDF download headers and bytes; other learner 404, signed out 401, Admin on learner route 403, learner on Admin routes 403; public check returns exactly the five fields, 404 for unknown or malformed references; revoke (reason required, final, audited), revoked PDF refused to the learner and shown as revoked publicly; database refuses edits and deletes. Held post result: no certificate and hidden from the learner's figures until released, then issued; failed learner gets none; course without a post-assessment issues none; outsider 404 on results. Rate limit returns 429. Dashboard: totals against SQL, course rows against the course analytics page, draft course excluded, withdrawn and deactivated counted correctly, 401 and 403.
 
-**Integration tests cover:** nothing to analyse before grading; queue, one at a time, audit; what was sent has no name, email or rubric and keeps the injection text escaped; ready for review with cost $0.0015 and provenance; the learner sees nothing until approval; 401, 403 and 404; approve once, then 409 for approve or reject; the learner sees the approved analysis; a later rejected analysis does not replace it; marks unchanged. Failures: provider error, invalid output and refusal stored with their cost and never shown; learning and performance still work; switched off and over budget refused at request time and in the worker; stale request recovery.
-
-**E2E covers (desktop, tablet, phone):** with AI switched off the Admin sees the reason, a disabled button and "No analysis yet", and the learner has no suggestions. A finished analysis (stored as the worker would) shows "Waiting for your review"; the Admin approves it and the learner's course page shows "Study suggestions" with the AI label. axe and horizontal-scroll checks on each screen.
+**E2E covers (desktop, tablet, phone):** My courses card before and after; the learner passes, marks the last material with the keyboard, sees the certificate, downloads `certificate-EL-….pdf`; "Your results" shows the objective as a strength; a signed-out visitor checks the reference (valid, no email shown), then an unknown one; the Admin lands on the dashboard, sees the course row, opens the learner and revokes with a reason; the public check and the learner card then show revoked. axe and horizontal-scroll checks on each new screen. The Admin sign-in landing test now expects the dashboard.
 
 ## Security, accessibility and performance notes
 
-- **Access:** all AI routes are Admin-only under the deny-by-default rule; the learner gets the approved text only through their own course.
-- **Secrets:** `ANTHROPIC_API_KEY` is read by the worker only, from the environment or secret store; never logged. Logs carry the analysis id, token counts and error kind, never the prompt.
-- **Untrusted content:** learner text is escaped data; the output is four plain-text fields rendered as text, never HTML or links, and an Admin reads it before a learner can.
-- **Cost:** monthly cap per environment; the SDK's two retries are the only retries.
-- **Accessibility:** labelled section and buttons; status shown as text and icon; the "being prepared" message is a live status; results refresh every 4 seconds while an analysis is being prepared.
-- **Performance:** the analysis runs in the worker, not the request. Learner course page: one extra small query. Bundles (gzipped): learner performance 3.6 kB (was 1.9 kB), learner course 5.4 kB, entry about 159 kB.
+- **Access:** learner certificate download is scoped by a join on the learner's own enrolment (404 otherwise); Admin routes stay behind the URL-prefix rule; the public route is the only new unauthenticated endpoint and returns five fields, rate-limited per address and `no-store`.
+- **Integrity:** certificate rows cannot be edited or deleted (trigger); revocation is the only change. Issuance runs in the transaction that completes the criteria; a unique index makes a second certificate impossible.
+- **Privacy:** no email, scores or results on the public check; the PDF holds name, course, date and reference only. Learner figures leave out results an Admin has not released.
+- **Accessibility:** tables with captions and row headers; progress bars labelled; download links name the file type and course; revoke is an alert dialog with a required reason; the PDF has no ligatures, so its text reads correctly in search and screen readers.
+- **Performance:** PDFs render on request (font files read once per process); nothing is stored. Render time not yet measured. Admin dashboard loads course analytics once per course, concurrently: measured 1.2 s for 23 courses one after another, 0.25–0.3 s concurrently (local, warm). My courses runs a few queries per course. Both marked `ponytail:` with the upgrade path, for the Sprint 9 load tests.
 
 ## Files changed
 
-- **Contracts:** `ai.ts` (new); `courses.ts` (learner course `insight`); `performance.ts` (results carry `attemptId`); `index.ts`.
+- **Contracts:** `certificates.ts`, `dashboard.ts` (new); `courses.ts` (learner course progress, open assessments, certificate); `performance.ts` (learner results); `index.ts`.
 - **API:**
-  - Schema `db/schema/ai.ts` (new) and migration `drizzle/0009_ai_analyses.sql`.
-  - `modules/ai/{rules,provider,service,routes}.ts` and `rules.test.ts` (new); `jobs/queues.ts` (`ai.analyse`); `worker.ts`; `app.ts`; `config/env.ts` (`AI_ENABLED`, `AI_MONTHLY_BUDGET_USD`, `AI_MODEL`, `ANTHROPIC_API_KEY`); `courses/delivery.ts` (approved insight); `performance/service.ts` (`attemptId`).
-  - Dependency: `@anthropic-ai/sdk` 1.17.0 (exact).
-  - Tests: `test/attempts.test.ts` (AI analysis journeys).
-- **Web:** `features/performance/AiAnalysisSection.tsx` and `InsightView.tsx` (new); learner performance page; learner course page ("Study suggestions"); `api.ts`; styles; `e2e/attempts.spec.ts`.
-- **Config and docs:** `.env.example`; `infra/render/render.draft.yaml`; ADR 0007 (accepted, data flow, privacy review); `SPRINT_7_PLAN.md`; `DECISION_REGISTER.md` (D-05, D-19 approved; D-45 added); `DATA_MODEL.md`; `TRACEABILITY.md` (R-AI-01 to 03 done).
+  - Schema `db/schema/certificates.ts` (new); migration `drizzle/0010_certificates.sql` with the guard trigger.
+  - `modules/certificates/{rules,pdf,service,routes}.ts` with `rules.test.ts` and `pdf.test.ts` (new); `modules/performance/dashboard.ts` (new); `performance/service.ts` (released-only figures, certificate facts); `performance/routes.ts`; `courses/delivery.ts` and `courses/routes.ts` (learner dashboard, results, issuance on completion); `attempts/service.ts` (issuance on grading and release); `app.ts`; `config/env.ts` (`CERTIFICATE_ISSUER_NAME`, optional).
+  - Dependencies: `pdfkit` 0.21.0, `@fontsource/ibm-plex-sans` 5.3.0 (already used by the web app), `@types/pdfkit` 0.17.7 (dev), all exact.
+  - Tests: `test/attempts.test.ts` (certificates and dashboards).
+- **Web:** `features/performance/AdminDashboardPage.tsx`, `CertificateSection.tsx`; `features/learning/CertificatePanel.tsx`, `MyResults.tsx`; `features/certificates/VerifyCertificatePage.tsx` (all new); My courses and course pages; learner performance page; router, Admin nav and sign-in home; `api.ts` files; styles; `e2e/attempts.spec.ts`, `e2e/auth.spec.ts`.
+- **Config and docs:** `.env.example`; `infra/render/render.draft.yaml`; `SPRINT_8_PLAN.md`; `DECISION_REGISTER.md` (D-07, D-11, D-25 approved; D-46 proposed); `TRACEABILITY.md`; `DATA_MODEL.md`; ADR 0010 update.
 
 ## Deviations from the plan
 
-- One table, no `ai_insights` (`DATA_MODEL.md`): the insight is short, validated JSON shown as text; nothing queries its parts.
-- No course or cohort analysis and no analysis of uploaded files; not requested for this sprint.
+- One table; no template or per-course settings tables (one template until D-24; criteria fixed by D-07).
+- PDFs are rendered on request in the API, not by the worker into object storage: same output every time, nothing to store or clean up. The Sprint 0 draft planned a worker job.
+- Certificates issued only from Sprint 8 onwards: no backfill for criteria met earlier (no production data yet).
 
 ## Risks and decisions required
 
-- **Provider terms (D-19):** the organisation must accept Anthropic's commercial terms and data processing addendum, and confirm retention and region, before `AI_ENABLED=true` anywhere. Until then AI cannot be shown working live.
-- **Leftover worktree:** `.claude/worktrees/friendly-kalam-7519f3` is still on disk (already merged); it holds copies of git-ignored local secrets. Can be removed with `git worktree remove` with your say-so.
-- **D-37** antivirus, **D-28** region, **D-30** encryption at rest, **D-35** Admin MFA: before staging or production.
-- **D-07** certificate criteria and **D-11** learner report downloads: needed for Sprint 8.
+- **D-46** (proposed): course completion means a valid certificate. Confirm or say otherwise.
+- **D-24** branding: organisation name (`CERTIFICATE_ISSUER_NAME`), logo and colours for the certificate.
+- **Names in other scripts:** Latin, Latin-extended, Cyrillic, Greek and Vietnamese render; Chinese, Japanese, Korean, Arabic and similar would show as boxes. A wider font can be embedded if learners need it.
+- **Provider terms (D-19):** AI stays off until accepted.
+- **Leftover worktree:** `.claude/worktrees/friendly-kalam-7519f3` still holds copies of git-ignored local secrets; can be removed with your say-so.
+- **D-37** antivirus, **D-28** region, **D-30** encryption at rest, **D-35** Admin MFA, **D-22** workload: before staging or production (Sprint 9).
 - **D-01** Functional Scope of Work document still not supplied.
 
 ## Next permitted step
 
-The user reviews Sprint 7 and asks for a commit and push; CI must then pass on GitHub. Sprint 8 (dashboards, reporting and certificates) starts only after that, and needs D-07 and D-11.
+The user reviews Sprint 8 and asks for a commit and push; CI must then pass on GitHub. Sprint 9 (hardening and production readiness) starts only after that.

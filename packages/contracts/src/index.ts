@@ -8,3 +8,5 @@ export * from './assessments.ts';
 export * from './attempts.ts';
 export * from './performance.ts';
 export * from './ai.ts';
+export * from './certificates.ts';
+export * from './dashboard.ts';

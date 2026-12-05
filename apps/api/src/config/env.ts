@@ -28,6 +28,8 @@ const BaseSchema = z.object({
 
 const ApiSchema = BaseSchema.extend({
   HOST: z.string().min(1).default('0.0.0.0'),
+  /** Organisation line printed on certificates (D-24). Left off the PDF when unset. */
+  CERTIFICATE_ISSUER_NAME: z.string().trim().min(1).max(120).optional(),
   PORT: z.coerce.number().int().min(1).max(65535).default(3000),
   /** Signs session cookies. At least 32 characters of high-entropy secret. */
   AUTH_SECRET: z.string().min(32),

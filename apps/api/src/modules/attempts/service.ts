@@ -28,6 +28,7 @@ import {
   users,
 } from '../../db/schema/index.ts';
 import { AppError, type FieldError } from '../../lib/errors.ts';
+import { issueIfEligible } from '../certificates/service.ts';
 import { recordAudit, type AuditContext } from '../audit/record.ts';
 import type { Actor } from '../courses/service.ts';
 import {
@@ -471,6 +472,7 @@ async function finishGrading(db: Db, attempt: Attempt) {
     releasedAt: policy.resultRelease === 'AFTER_GRADING' ? new Date() : null,
   });
   await db.update(attempts).set({ status: 'GRADED' }).where(eq(attempts.id, attempt.id));
+  await issueIfEligible(db, attempt.enrolmentId);
 }
 
 /**
@@ -814,6 +816,7 @@ export async function releaseResult(database: Database, actor: Actor, attemptId:
         .update(attemptResults)
         .set({ releasedAt: new Date() })
         .where(eq(attemptResults.id, result.id));
+      await issueIfEligible(db, attempt.enrolmentId);
       await recordAudit(db, actor, {
         action: 'attempt.result-released',
         entityType: 'attempt',

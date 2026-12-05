@@ -146,15 +146,17 @@ Sprint 7 deviations from the Sprint 0 draft: one table, no `ai_insights`. The in
 
 ### Certificates (Sprint 8)
 
-| Table                         | Key columns                                                                                                                                                                                                                                                                       | Notes                                                             |
-| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
-| `certificate_templates`       | `name`, `version`, `layout` (jsonb), `background_file_id?`, `status`                                                                                                                                                                                                              |                                                                   |
-| `course_certificate_settings` | `course_id` (pk), `template_id`, `criteria` (jsonb, D-07), `enabled`                                                                                                                                                                                                              |                                                                   |
-| `certificates`                | `reference` (unique, random, non-sequential, e.g. `EL-7K3P-9QXM-2D4R`), `enrolment_id` (unique), `learner_id`, `course_id`, `learner_name_snapshot`, `course_title_snapshot`, `template_version`, `file_object_id`, `issued_at`, `status` (`ISSUED`\|`REVOKED`), `revoked_reason` | Issued inside the eligibility transaction; PDF rendered by worker |
+Migration `0010_certificates`.
+
+| Table          | Key columns                                                                                                                                                                                                                                         | Notes                                                                                                                                                        |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `certificates` | `reference` (unique, random, `EL-XXXX-XXXX-XXXX`, Crockford base32, 60 bits), `enrolment_id` (unique), `learner_name`, `course_title` (both as at issue), `issued_at`, `status` (`ISSUED`\|`REVOKED`), `revoked_at`, `revoked_by`, `revoked_reason` | Issued in the transaction that completes D-07. Trigger `certificate_guard`: no delete, no edit; the only change is `ISSUED` → `REVOKED` with time and reason |
+
+Sprint 8 deviations from the Sprint 0 draft: no `certificate_templates` or `course_certificate_settings` (one neutral template until D-24; the criteria are fixed by D-07); no `learner_id`/`course_id` copies (the enrolment has them); no stored PDF. The PDF is rendered on request from the row, so the same certificate always gives the same document and nothing sits in object storage.
 
 ### Background jobs
 
-`pg-boss` creates and owns its own `pgboss` schema (queues for upload verification, AI analysis, certificate rendering, email). `attempts.expire-overdue` runs every minute and submits in-progress attempts more than 15 seconds past their deadline, at most 500 per run; opening the learner's course or assessment page runs the same check for that learner first.
+`pg-boss` creates and owns its own `pgboss` schema (queues for upload verification, AI analysis and email). `attempts.expire-overdue` runs every minute and submits in-progress attempts more than 15 seconds past their deadline, at most 500 per run; opening the learner's course or assessment page runs the same check for that learner first.
 
 ## 4. Integrity rules enforced in the database
 

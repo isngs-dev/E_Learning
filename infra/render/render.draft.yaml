@@ -46,6 +46,7 @@ envVarGroups:
       - key: AI_MONTHLY_BUDGET_USD
         value: '50'
       # ANTHROPIC_API_KEY (secret, set in the dashboard; used by the worker only)
+      # CERTIFICATE_ISSUER_NAME: organisation line on certificates, once D-24 names it (API only)
 
 services:
   - type: web

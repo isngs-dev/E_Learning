@@ -320,3 +320,20 @@
   color: var(--color-danger);
   font-size: var(--text-label);
 }
+
+.cardProgress {
+  display: grid;
+  gap: var(--space-1);
+  width: min(100%, 24rem);
+}
+
+.cardStatus {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: center;
+}
+
+.cardStatus:empty {
+  display: none;
+}

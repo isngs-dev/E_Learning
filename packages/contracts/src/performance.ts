@@ -78,6 +78,12 @@ export const LearnerPerformanceSchema = z.object({
   benchmarks: z.array(BenchmarkFigureSchema),
 });
 
+/** The learner's own figures, from results already shown to them (D-04). */
+export const LearnerResultsSchema = z.object({
+  comparisons: z.array(ComparisonSchema),
+  objectives: z.array(ObjectiveFigureSchema),
+});
+
 export const CoursePerformanceQuerySchema = z.object({ batchId: z.uuid().optional() });
 
 export const CoursePerformanceRowSchema = z.object({
@@ -118,6 +124,7 @@ export type Strength = z.infer<typeof StrengthSchema>;
 export type ObjectiveFigure = z.infer<typeof ObjectiveFigureSchema>;
 export type BenchmarkFigure = z.infer<typeof BenchmarkFigureSchema>;
 export type LearnerPerformance = z.infer<typeof LearnerPerformanceSchema>;
+export type LearnerResults = z.infer<typeof LearnerResultsSchema>;
 export type CoursePerformanceQuery = z.input<typeof CoursePerformanceQuerySchema>;
 export type CoursePerformanceRow = z.infer<typeof CoursePerformanceRowSchema>;
 export type CoursePerformance = z.infer<typeof CoursePerformanceSchema>;

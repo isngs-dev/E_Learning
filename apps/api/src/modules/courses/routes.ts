@@ -7,6 +7,7 @@ import {
   ItemInputSchema,
   LearnerCourseListResponseSchema,
   LearnerCourseSchema,
+  LearnerResultsSchema,
   MoveRequestSchema,
   ResourceInputSchema,
   UploadCompleteRequestSchema,
@@ -26,6 +27,7 @@ import { auditContext, requireAuth } from '../identity/access.ts';
 import {
   adminResourceLink,
   getLearnerCourse,
+  getLearnerResults,
   learnerResourceLink,
   listLearnerCourses,
   setResourceCompletion,
@@ -323,9 +325,25 @@ export const courseRoutes: FastifyPluginCallbackZod<CourseRouteOptions> = (
       config: learner,
       schema: { summary: 'My courses', tags, response: { 200: LearnerCourseListResponseSchema } },
     },
-    async (request) => ({
-      items: await listLearnerCourses(database, requireAuth(request).user.id),
-    }),
+    async (request) => {
+      const learnerId = requireAuth(request).user.id;
+      await expireOverdue(database, learnerId);
+      return { items: await listLearnerCourses(database, learnerId) };
+    },
+  );
+
+  app.get(
+    '/api/v1/learner/courses/:id/results',
+    {
+      config: learner,
+      schema: {
+        summary: 'My pre/post and objective figures for one course (results shown to me only)',
+        tags,
+        params: IdParamsSchema,
+        response: { 200: LearnerResultsSchema },
+      },
+    },
+    async (request) => getLearnerResults(database, requireAuth(request).user.id, request.params.id),
   );
 
   app.get(

@@ -2,6 +2,10 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import {
   DEFAULT_POLICY,
   type AdminAssessment,
+  type AdminDashboard,
+  type Certificate,
+  type LearnerCourseSummary,
+  type LearnerResults,
   type AiAnalysesResponse,
   type AiAnalysis,
   type AdminAttempt,
@@ -28,6 +32,7 @@ import {
   attempts,
   auditEvents,
   batches,
+  certificates,
   courses,
   enrolments,
   fileObjects,
@@ -44,6 +49,7 @@ import { QUEUES } from '../src/jobs/queues.ts';
 import type { AiProvider, AiReply } from '../src/modules/ai/provider.ts';
 import { requestAnalysis, runAnalysis } from '../src/modules/ai/service.ts';
 import { expireOverdue } from '../src/modules/attempts/service.ts';
+import { VERIFY_LIMIT } from '../src/modules/certificates/routes.ts';
 import { AppError } from '../src/lib/errors.ts';
 import { hashPassword } from '../src/modules/identity/password-hashing.ts';
 import { testEnv, testStorageEnv } from './env.ts';
@@ -1253,5 +1259,323 @@ describe('AI analysis (S7.1–S7.5)', () => {
     expect(
       (await analysesOf(learner.enrolmentId)).items.filter((a) => a.status === 'PENDING'),
     ).toHaveLength(1);
+  });
+});
+
+describe('certificates (S8.3, S8.4)', () => {
+  const mark = async (s: Session, resourceId: string, done: boolean) => {
+    const res = await s.as(
+      done ? 'PUT' : 'DELETE',
+      `/api/v1/learner/resources/${resourceId}/completion`,
+    );
+    expect(res.statusCode, res.body).toBe(204);
+  };
+  const myCourse = async (s: Session, courseId: string) => {
+    const list = await ok<{ items: LearnerCourseSummary[] }>(
+      s.as('GET', '/api/v1/learner/courses'),
+    );
+    const found = list.items.find((c) => c.id === courseId);
+    if (found === undefined) throw new Error('course not listed');
+    return found;
+  };
+  async function pass(s: Session, assessmentId: string, correctOptionId: string) {
+    const { attempt } = await startOk(s, assessmentId);
+    const [q1, q2] = attempt.items;
+    await ok(
+      save(s, attempt.id, q1?.id ?? '', { type: 'SINGLE_CHOICE', optionId: correctOptionId }),
+    );
+    await ok(save(s, attempt.id, q2?.id ?? '', { type: 'TRUE_FALSE', value: false }));
+    return ok<LearnerAssessment>(submit(s, attempt.id));
+  }
+
+  it('issues once when the last criterion is met, and only its learner can download it', async () => {
+    const { course, resourceId, objectiveId } = await newCourse();
+    const { items, correctOptionId } = questions(objectiveId);
+    const post = await published(course.id, 'COURSE_POST', items);
+    const learner = await newLearner(course.id);
+    const other = await newLearner(course.id);
+
+    expect(await myCourse(learner, course.id)).toMatchObject({
+      progress: { done: 0, total: 2, percent: 0 },
+      openAssessments: 1,
+      certificate: null,
+    });
+    expect((await pass(learner, post.id, correctOptionId)).latest?.result?.passed).toBe(true);
+    expect((await myCourse(learner, course.id)).certificate).toBeNull();
+
+    await mark(learner, resourceId, true);
+    const mine = await myCourse(learner, course.id);
+    expect(mine).toMatchObject({ progress: { percent: 100 }, openAssessments: 0 });
+    expect(mine.certificate).toMatchObject({
+      status: 'ISSUED',
+      learnerName: learner.user.name,
+      courseTitle: course.title,
+      revokedAt: null,
+    });
+    const certificate = mine.certificate;
+    if (certificate === null) throw new Error('no certificate');
+    expect(certificate.reference).toMatch(/^EL(-[0-9A-HJKMNP-TV-Z]{4}){3}$/);
+    // Undoing and redoing a resource never issues a second one or takes it back.
+    await mark(learner, resourceId, false);
+    await mark(learner, resourceId, true);
+    expect((await myCourse(learner, course.id)).certificate?.id).toBe(certificate.id);
+    expect(await auditCount('certificate.issued')).toBe(1);
+    const course2 = await ok<LearnerCourse>(
+      learner.as('GET', `/api/v1/learner/courses/${course.id}`),
+    );
+    expect(course2.certificate?.id).toBe(certificate.id);
+
+    const pdfUrl = `/api/v1/learner/certificates/${certificate.id}/pdf`;
+    const pdf = await learner.as('GET', pdfUrl);
+    expect(pdf.statusCode).toBe(200);
+    expect(pdf.headers['content-type']).toBe('application/pdf');
+    expect(pdf.headers['content-disposition']).toContain(
+      `certificate-${certificate.reference}.pdf`,
+    );
+    expect(pdf.rawPayload.subarray(0, 5).toString()).toBe('%PDF-');
+
+    // R-CRT-02: another learner, a signed-out visitor and the wrong role are all refused.
+    expect((await other.as('GET', pdfUrl)).statusCode).toBe(404);
+    expect((await call('GET', pdfUrl)).statusCode).toBe(401);
+    expect((await admin.as('GET', pdfUrl)).statusCode).toBe(403);
+    expect((await myCourse(other, course.id)).certificate).toBeNull();
+    for (const url of [
+      `/api/v1/admin/enrolments/${learner.enrolmentId}/certificate`,
+      `/api/v1/admin/certificates/${certificate.id}/pdf`,
+    ]) {
+      expect((await learner.as('GET', url)).statusCode).toBe(403);
+    }
+    expect(
+      (
+        await learner.as('POST', `/api/v1/admin/certificates/${certificate.id}/revoke`, {
+          reason: 'Mine',
+        })
+      ).statusCode,
+    ).toBe(403);
+
+    // D-25: the public check shows these five fields and nothing else.
+    const verify = (ref: string) => call('GET', `/api/v1/public/certificates/${ref}`);
+    expect(await ok(verify(certificate.reference.toLowerCase()))).toEqual({
+      reference: certificate.reference,
+      learnerName: learner.user.name,
+      courseTitle: course.title,
+      issuedAt: certificate.issuedAt,
+      status: 'ISSUED',
+    });
+    expect((await verify('EL-0000-0000-0000')).statusCode).toBe(404);
+    expect((await verify('not-a-reference')).statusCode).toBe(404);
+
+    // Admin view and revocation.
+    expect(
+      await ok(admin.as('GET', `/api/v1/admin/enrolments/${learner.enrolmentId}/certificate`)),
+    ).toEqual({ certificate });
+    expect(
+      await ok(admin.as('GET', `/api/v1/admin/enrolments/${other.enrolmentId}/certificate`)),
+    ).toEqual({ certificate: null });
+    const revokeUrl = `/api/v1/admin/certificates/${certificate.id}/revoke`;
+    expect((await admin.as('POST', revokeUrl, { reason: ' ' })).statusCode).toBe(400);
+    const revoked = await ok<Certificate>(
+      admin.as('POST', revokeUrl, { reason: 'Issued against the wrong course' }),
+    );
+    expect(revoked).toMatchObject({
+      status: 'REVOKED',
+      revokedReason: 'Issued against the wrong course',
+      reference: certificate.reference,
+    });
+    expect(code((await admin.as('POST', revokeUrl, { reason: 'Again' })).body)).toBe(
+      'certificate-revoked',
+    );
+    expect(code((await learner.as('GET', pdfUrl)).body)).toBe('certificate-revoked');
+    expect(
+      (await admin.as('GET', `/api/v1/admin/certificates/${certificate.id}/pdf`)).statusCode,
+    ).toBe(200);
+    expect(await ok(verify(certificate.reference))).toMatchObject({ status: 'REVOKED' });
+    expect(await auditCount('certificate.revoked')).toBe(1);
+
+    // The database refuses edits and deletes, even from application code.
+    await expect(
+      database.db
+        .update(certificates)
+        .set({ learnerName: 'Someone else' })
+        .where(eq(certificates.id, certificate.id)),
+    ).rejects.toThrow();
+    await expect(
+      database.db.delete(certificates).where(eq(certificates.id, certificate.id)),
+    ).rejects.toThrow();
+  });
+
+  it('waits for a held result, never issues on a fail or without a post-assessment', async () => {
+    const { course, resourceId, objectiveId } = await newCourse();
+    const { items, correctOptionId } = questions(objectiveId);
+    const pre = await published(course.id, 'COURSE_PRE', questions(objectiveId).items);
+    const post = await published(course.id, 'COURSE_POST', items, { held: true });
+    const learner = await newLearner(course.id);
+    const failing = await newLearner(course.id);
+    const results = (s: Session) =>
+      ok<LearnerResults>(s.as('GET', `/api/v1/learner/courses/${course.id}/results`));
+
+    await submitBlank(learner, pre.id);
+    await mark(learner, resourceId, true);
+    const done = await pass(learner, post.id, correctOptionId);
+    expect(done.latest).toMatchObject({ status: 'GRADED', result: null });
+    expect((await myCourse(learner, course.id)).certificate).toBeNull();
+    // The learner's own figures leave out the held result (D-04).
+    let mine = await results(learner);
+    expect(mine.comparisons[0]).toMatchObject({ pre: '0.00', post: null, change: null });
+    expect(mine.objectives[0]).toMatchObject({ post: null, strength: null });
+
+    await ok(admin.as('POST', `/api/v1/admin/attempts/${done.latest?.id ?? ''}/release`));
+    expect((await myCourse(learner, course.id)).certificate?.status).toBe('ISSUED');
+    mine = await results(learner);
+    expect(mine.comparisons[0]).toMatchObject({ pre: '0.00', post: '100.00', change: '+100.00' });
+    expect(mine.objectives[0]).toMatchObject({ strength: 'STRONG' });
+    expect(Object.keys(mine).sort()).toEqual(['comparisons', 'objectives']);
+
+    await submitBlank(failing, pre.id);
+    await mark(failing, resourceId, true);
+    const failed = await submitBlank(failing, post.id);
+    await ok(admin.as('POST', `/api/v1/admin/attempts/${failed.latest?.id ?? ''}/release`));
+    expect((await myCourse(failing, course.id)).certificate).toBeNull();
+    // Another learner's results are not reachable through a course they are not on.
+    const outsider = await signedIn('LEARNER');
+    expect(
+      (await outsider.as('GET', `/api/v1/learner/courses/${course.id}/results`)).statusCode,
+    ).toBe(404);
+
+    const noPost = await newCourse();
+    const keen = await newLearner(noPost.course.id);
+    await mark(keen, noPost.resourceId, true);
+    expect((await myCourse(keen, noPost.course.id)).certificate).toBeNull();
+    expect(await auditCount('certificate.issued')).toBe(1);
+  });
+
+  it('rate-limits public verification per client address', async () => {
+    let last = 0;
+    for (let i = 0; i <= VERIFY_LIMIT.limit; i += 1) {
+      last = (await call('GET', '/api/v1/public/certificates/EL-0000-0000-0000')).statusCode;
+    }
+    expect(last).toBe(429);
+  });
+});
+
+describe('dashboards (S8.1, S8.2)', () => {
+  it('reconciles the Admin overview with source records and course analytics', async () => {
+    const a = await newCourse();
+    const b = await newCourse();
+    await database.db
+      .insert(courses)
+      .values({ code: `D-${randomUUID().slice(0, 6)}`, title: 'Draft', createdBy: admin.user.id });
+    await database.db
+      .update(courses)
+      .set({ status: 'DEACTIVATED' })
+      .where(eq(courses.id, b.course.id));
+    const { items, correctOptionId } = questions(a.objectiveId);
+    const pre = await published(a.course.id, 'COURSE_PRE', [
+      ...questions(a.objectiveId).items,
+      descriptive(a.objectiveId),
+    ]);
+    const post = await published(a.course.id, 'COURSE_POST', items);
+    const one = await newLearner(a.course.id);
+    const two = await newLearner(a.course.id);
+    const gone = await newLearner(a.course.id);
+    await ok(admin.as('POST', `/api/v1/admin/enrolments/${gone.enrolmentId}/withdraw`));
+    await database.db
+      .insert(enrolments)
+      .values({ courseId: b.course.id, learnerId: two.user.id, enrolledBy: admin.user.id });
+    await database.db
+      .update(users)
+      .set({ status: 'DEACTIVATED' })
+      .where(eq(users.id, gone.user.id));
+
+    // One learner passes and earns a certificate; the other waits for grading.
+    await submitBlank(one, pre.id);
+    const queue = await ok<GradingQueueResponse>(admin.as('GET', '/api/v1/admin/grading'));
+    for (const p of queue.items) {
+      const review = await ok<AdminAttempt>(
+        admin.as('GET', `/api/v1/admin/attempts/${p.attemptId}`),
+      );
+      const open = review.items.find((i) => i.grade === null);
+      await ok(
+        admin.as('POST', `/api/v1/admin/attempts/${p.attemptId}/grades`, {
+          grades: [{ itemId: open?.id ?? '', awardedMarks: 4 }],
+        }),
+      );
+    }
+    const { attempt } = await startOk(one, post.id);
+    const [q1, q2] = attempt.items;
+    await ok(
+      save(one, attempt.id, q1?.id ?? '', { type: 'SINGLE_CHOICE', optionId: correctOptionId }),
+    );
+    await ok(save(one, attempt.id, q2?.id ?? '', { type: 'TRUE_FALSE', value: false }));
+    await ok(submit(one, attempt.id));
+    expect(
+      (await one.as('PUT', `/api/v1/learner/resources/${a.resourceId}/completion`)).statusCode,
+    ).toBe(204);
+    // An answered descriptive question waits for an Admin; a blank one is marked 0 at once.
+    const waiting = await startOk(two, pre.id);
+    const text = waiting.attempt.items[2];
+    await ok(save(two, waiting.attempt.id, text?.id ?? '', { type: 'DESCRIPTIVE', text: 'Exits' }));
+    await ok(submit(two, waiting.attempt.id));
+
+    const dash = await ok<AdminDashboard>(admin.as('GET', '/api/v1/admin/dashboard'));
+    const tally = async (sql: string) => Number((await owner.query<{ n: string }>(sql)).rows[0]?.n);
+    expect(dash.learners).toEqual({
+      active: await tally(
+        `select count(*) n from users where role = 'LEARNER' and status = 'ACTIVE'`,
+      ),
+      invited: 0,
+      deactivated: await tally(
+        `select count(*) n from users where role = 'LEARNER' and status = 'DEACTIVATED'`,
+      ),
+    });
+    expect(dash.learners).toMatchObject({ active: 2, deactivated: 1 });
+    expect(dash.courses).toEqual({ draft: 1, published: 1, deactivated: 1 });
+    expect(dash.enrolments).toEqual({
+      current: await tally(`select count(*) n from enrolments where status <> 'WITHDRAWN'`),
+      withdrawn: 1,
+    });
+    expect(dash.enrolments.current).toBe(3);
+    expect(dash.certificates).toEqual({ issued: 1, revoked: 0 });
+    expect(dash.awaitingGrading).toBe(
+      await tally(`select count(*) n from attempts where status = 'PENDING_REVIEW'`),
+    );
+    expect(dash.awaitingGrading).toBe(1);
+
+    expect(dash.rows.map((r) => r.course.id)).toEqual(
+      [a.course, b.course].sort((x, y) => x.title.localeCompare(y.title)).map((c) => c.id),
+    );
+    for (const row of dash.rows) {
+      const page = await ok<CoursePerformance>(
+        admin.as('GET', `/api/v1/admin/courses/${row.course.id}/performance`),
+      );
+      const {
+        learners,
+        averageProgress,
+        averagePre,
+        averagePost,
+        averageChange,
+        postResults,
+        postPassed,
+      } = page.summary;
+      expect(row).toEqual({
+        course: page.course,
+        learners,
+        averageProgress,
+        averagePre,
+        averagePost,
+        averageChange,
+        postResults,
+        postPassed,
+        certificates: row.course.id === a.course.id ? 1 : 0,
+      });
+    }
+    expect(dash.rows.find((r) => r.course.id === a.course.id)).toMatchObject({
+      learners: 2,
+      postResults: 1,
+      postPassed: 1,
+    });
+
+    expect((await one.as('GET', '/api/v1/admin/dashboard')).statusCode).toBe(403);
+    expect((await call('GET', '/api/v1/admin/dashboard')).statusCode).toBe(401);
   });
 });

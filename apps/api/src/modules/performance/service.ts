@@ -7,6 +7,7 @@ import type {
   CourseStatus,
   EnrolmentStatus,
   LearnerPerformance,
+  LearnerResults,
   ObjectiveFigure,
   Progress,
   ResultFigure,
@@ -58,6 +59,7 @@ interface Latest {
   maxMarks: number;
   percentage: string;
   passed: boolean;
+  releasedAt: Date | null;
 }
 
 interface EnrolmentFacts {
@@ -95,6 +97,8 @@ interface Facts {
 }
 
 type Filter = { enrolmentId: string } | { batchId: string | null };
+/** `none`: progress only. `released`: only results the learner has been shown (D-04). */
+type Scores = 'none' | 'all' | 'released';
 
 const group = <T>(rows: T[], key: (row: T) => string) => {
   const map = new Map<string, T[]>();
@@ -104,15 +108,10 @@ const group = <T>(rows: T[], key: (row: T) => string) => {
 
 /**
  * Reads a course's facts in a fixed number of queries, whatever the number of learners.
- * With `scores` false, only what progress needs is read.
+ * With `scores` 'none', only what progress needs is read.
  */
 // ponytail: whole course in memory; add paging or a snapshot table if load tests need it.
-async function loadFacts(
-  db: Db,
-  courseId: string,
-  filter: Filter,
-  scores: boolean,
-): Promise<Facts> {
+async function loadFacts(db: Db, courseId: string, filter: Filter, scores: Scores): Promise<Facts> {
   const [course] = await db
     .select({ id: courses.id, title: courses.title, status: courses.status })
     .from(courses)
@@ -222,7 +221,7 @@ async function loadFacts(
           );
 
   const latestRows =
-    !scores || none || assessmentIds.length === 0
+    scores === 'none' || none || assessmentIds.length === 0
       ? []
       : await db
           .selectDistinctOn([attempts.enrolmentId, attempts.assessmentId], {
@@ -234,6 +233,7 @@ async function loadFacts(
             maxMarks: attemptResults.maxMarks,
             percentage: attemptResults.percentage,
             passed: attemptResults.passed,
+            releasedAt: attemptResults.releasedAt,
           })
           .from(attempts)
           .innerJoin(attemptResults, eq(attemptResults.attemptId, attempts.id))
@@ -244,7 +244,11 @@ async function loadFacts(
               eq(attempts.status, 'GRADED'),
             ),
           )
-          .orderBy(attempts.enrolmentId, attempts.assessmentId, desc(attempts.attemptNo));
+          .orderBy(attempts.enrolmentId, attempts.assessmentId, desc(attempts.attemptNo))
+          // A held latest result hides the assessment, never falls back to an older attempt.
+          .then((rows) =>
+            scores === 'released' ? rows.filter((r) => r.releasedAt !== null) : rows,
+          );
   const markedRows =
     latestRows.length === 0
       ? []
@@ -268,30 +272,32 @@ async function loadFacts(
               latestRows.map((r) => r.attemptId),
             ),
           );
-  const objectives = scores
-    ? await db
-        .select({ id: learningObjectives.id, statement: learningObjectives.statement })
-        .from(learningObjectives)
-        .where(
-          and(eq(learningObjectives.courseId, courseId), isNull(learningObjectives.archivedAt)),
-        )
-        .orderBy(asc(learningObjectives.createdAt), asc(learningObjectives.id))
-    : [];
-  const rules = scores
-    ? await db
-        .select({
-          id: benchmarks.id,
-          name: benchmarks.name,
-          isKra: benchmarks.isKra,
-          metric: benchmarks.metric,
-          moduleId: benchmarks.moduleId,
-          objectiveId: benchmarks.objectiveId,
-          threshold: benchmarks.threshold,
-        })
-        .from(benchmarks)
-        .where(and(eq(benchmarks.courseId, courseId), isNull(benchmarks.archivedAt)))
-        .orderBy(asc(benchmarks.name), asc(benchmarks.id))
-    : [];
+  const objectives =
+    scores !== 'none'
+      ? await db
+          .select({ id: learningObjectives.id, statement: learningObjectives.statement })
+          .from(learningObjectives)
+          .where(
+            and(eq(learningObjectives.courseId, courseId), isNull(learningObjectives.archivedAt)),
+          )
+          .orderBy(asc(learningObjectives.createdAt), asc(learningObjectives.id))
+      : [];
+  const rules =
+    scores !== 'none'
+      ? await db
+          .select({
+            id: benchmarks.id,
+            name: benchmarks.name,
+            isKra: benchmarks.isKra,
+            metric: benchmarks.metric,
+            moduleId: benchmarks.moduleId,
+            objectiveId: benchmarks.objectiveId,
+            threshold: benchmarks.threshold,
+          })
+          .from(benchmarks)
+          .where(and(eq(benchmarks.courseId, courseId), isNull(benchmarks.archivedAt)))
+          .orderBy(asc(benchmarks.name), asc(benchmarks.id))
+      : [];
 
   const latest = new Map<string, Map<string, Latest>>();
   for (const { enrolmentId, assessmentId, ...row } of latestRows) {
@@ -493,7 +499,7 @@ export async function enrolmentPerformance(
     .from(enrolments)
     .where(eq(enrolments.id, enrolmentId));
   if (row === undefined) throw NOT_FOUND;
-  const facts = await loadFacts(db, row.courseId, { enrolmentId }, true);
+  const facts = await loadFacts(db, row.courseId, { enrolmentId }, 'all');
   const [e] = facts.enrolments;
   if (e === undefined) throw NOT_FOUND;
   return figuresFor(facts, e);
@@ -505,7 +511,7 @@ export async function coursePerformance(
   courseId: string,
   batchId: string | null,
 ): Promise<CoursePerformance> {
-  const facts = await loadFacts(db, courseId, { batchId }, true);
+  const facts = await loadFacts(db, courseId, { batchId }, 'all');
   const learners = facts.enrolments.map((e) => figuresFor(facts, e));
   const rows = learners.map((l) => {
     const course = l.comparisons[0];
@@ -560,10 +566,51 @@ export async function coursePerformance(
 
 /** Progress and completed resources for the learner's own course page. */
 export async function learnerProgress(db: Db, courseId: string, enrolmentId: string) {
-  const facts = await loadFacts(db, courseId, { enrolmentId }, false);
+  const facts = await loadFacts(db, courseId, { enrolmentId }, 'none');
   return {
     course: progressOf(facts, enrolmentId),
     module: (moduleId: string) => progressOf(facts, enrolmentId, moduleId),
     completed: facts.completions.get(enrolmentId) ?? new Set<string>(),
+  };
+}
+
+/**
+ * The learner's own pre/post and objective figures, from released results only (D-04).
+ * No benchmarks, names or other learners.
+ */
+export async function learnerResults(
+  db: Db,
+  courseId: string,
+  enrolmentId: string,
+): Promise<LearnerResults> {
+  const facts = await loadFacts(db, courseId, { enrolmentId }, 'released');
+  const [e] = facts.enrolments;
+  if (e === undefined) throw NOT_FOUND;
+  const { comparisons, objectives } = figuresFor(facts, e);
+  return { comparisons, objectives };
+}
+
+/** What certificate eligibility (D-07) is decided from, for one enrolment. */
+export async function certificateFacts(db: Db, enrolmentId: string) {
+  const [row] = await db
+    .select({ courseId: enrolments.courseId })
+    .from(enrolments)
+    .where(eq(enrolments.id, enrolmentId));
+  if (row === undefined) throw NOT_FOUND;
+  const facts = await loadFacts(db, row.courseId, { enrolmentId }, 'all');
+  const [e] = facts.enrolments;
+  if (e === undefined) throw NOT_FOUND;
+  const completed = facts.completions.get(enrolmentId) ?? new Set<string>();
+  const post = facts.assessments.find((a) => a.stage === 'COURSE_POST');
+  const result = post === undefined ? undefined : facts.latest.get(enrolmentId)?.get(post.id);
+  return {
+    enrolmentStatus: e.status,
+    learnerName: e.learner.name,
+    courseTitle: facts.course.title,
+    requiredResources: facts.resources.length,
+    completedResources: facts.resources.filter((r) => completed.has(r.id)).length,
+    hasPostAssessment: post !== undefined,
+    post:
+      result === undefined ? null : { passed: result.passed, released: result.releasedAt !== null },
   };
 }
