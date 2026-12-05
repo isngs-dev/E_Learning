@@ -42,6 +42,14 @@ const submitFirst = (a: GateAssessment) => `Submit “${a.title}” first.`;
  * module's pre-assessment opens that module and its post-assessment. Modules are in any
  * order. The course post-assessment opens once every module post-assessment is submitted.
  */
+/** Course pre-assessment first, then each module's pre and post, course post last. */
+export const assessmentRank = (a: { stage: AssessmentStage; modulePosition: number | null }) =>
+  a.stage === 'COURSE_PRE'
+    ? -1
+    : a.stage === 'COURSE_POST'
+      ? Number.MAX_SAFE_INTEGER
+      : (a.modulePosition ?? 0) * 2 + Number(a.stage === 'MODULE_POST');
+
 export function gating({ moduleIds, assessments, submitted }: GateInput): GateOutput {
   const find = (stage: AssessmentStage, moduleId: string | null = null) =>
     assessments.find((a) => a.stage === stage && a.moduleId === moduleId);

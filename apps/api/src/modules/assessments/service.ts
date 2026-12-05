@@ -894,12 +894,22 @@ export async function updateBenchmark(
   input: BenchmarkInput | { archived: boolean },
 ) {
   return database.transaction(async ({ db }) => {
+    const rule = {
+      name: benchmarks.name,
+      isKra: benchmarks.isKra,
+      metric: benchmarks.metric,
+      moduleId: benchmarks.moduleId,
+      objectiveId: benchmarks.objectiveId,
+      threshold: benchmarks.threshold,
+    };
     const [current] = await db
-      .select({ courseId: benchmarks.courseId })
+      .select({ courseId: benchmarks.courseId, before: rule })
       .from(benchmarks)
       .where(eq(benchmarks.id, id))
       .for('update');
     if (current === undefined) throw NOT_FOUND;
+    // Results are computed from the current rule, so an edit keeps the old rule in the audit.
+    let change = {};
     if ('archived' in input) {
       await db
         .update(benchmarks)
@@ -907,7 +917,12 @@ export async function updateBenchmark(
         .where(eq(benchmarks.id, id));
     } else {
       await checkBenchmarkTargets(db, current.courseId, input);
-      await db.update(benchmarks).set(benchmarkValues(input)).where(eq(benchmarks.id, id));
+      const [updated] = await db
+        .update(benchmarks)
+        .set(benchmarkValues(input))
+        .where(eq(benchmarks.id, id))
+        .returning(rule);
+      change = { before: current.before, after: updated };
     }
     await recordAudit(db, actor, {
       action:
@@ -916,7 +931,7 @@ export async function updateBenchmark(
           : 'benchmark.updated',
       entityType: 'benchmark',
       entityId: id,
-      metadata: { courseId: current.courseId },
+      metadata: { courseId: current.courseId, ...change },
     });
     return benchmarkResult(db, id);
   });

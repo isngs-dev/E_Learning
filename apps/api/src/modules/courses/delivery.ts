@@ -7,13 +7,20 @@ import {
   fileObjects,
   learningResources,
   modules,
+  resourceCompletions,
   topics,
 } from '../../db/schema/index.ts';
 import { AppError } from '../../lib/errors.ts';
 import type { Storage } from '../../lib/storage.ts';
 import { courseProgress } from '../attempts/service.ts';
+import { learnerProgress } from '../performance/service.ts';
 
 const NOT_FOUND = new AppError(404, 'not-found', 'This item does not exist.');
+const READ_ONLY = new AppError(
+  409,
+  'course-closed',
+  'This course is no longer active, so its progress can’t change.',
+);
 
 /** Course states a learner may still open (D-26: deactivated stays read-only). */
 const VISIBLE_COURSE = inArray(courses.status, ['PUBLISHED', 'DEACTIVATED']);
@@ -66,17 +73,18 @@ export async function adminResourceLink(database: Database, storage: Storage, re
 }
 
 /**
- * Presigned link for a learner. Answers 404 unless every link in the chain is live:
+ * A resource as its learner may see it. Answers 404 unless every link in the chain is live:
  * enrolment, visible course, open module, topic, resource and a verified file.
  */
-export async function learnerResourceLink(
-  database: Database,
-  storage: Storage,
-  learnerId: string,
-  resourceId: string,
-) {
+async function learnerResource(database: Database, learnerId: string, resourceId: string) {
   const [row] = await database.db
-    .select({ ...fileColumns, courseId: courses.id, moduleId: modules.id })
+    .select({
+      ...fileColumns,
+      courseId: courses.id,
+      courseStatus: courses.status,
+      moduleId: modules.id,
+      enrolmentId: enrolments.id,
+    })
     .from(learningResources)
     .innerJoin(fileObjects, eq(fileObjects.id, learningResources.fileObjectId))
     .innerJoin(topics, eq(topics.id, learningResources.topicId))
@@ -101,7 +109,47 @@ export async function learnerResourceLink(
   // Content of a locked module stays closed (D-13).
   const progress = await courseProgress(database.db, learnerId, row.courseId);
   if ((progress.moduleLocks.get(row.moduleId) ?? null) !== null) throw NOT_FOUND;
-  return linkFor(storage, row);
+  return row;
+}
+
+/** Presigned link for a learner. Opening a resource records nothing (D-12). */
+export async function learnerResourceLink(
+  database: Database,
+  storage: Storage,
+  learnerId: string,
+  resourceId: string,
+) {
+  return linkFor(storage, await learnerResource(database, learnerId, resourceId));
+}
+
+/**
+ * The learner marks a resource complete, or undoes it (D-12). Repeating either changes
+ * nothing. A deactivated course is read-only.
+ */
+export async function setResourceCompletion(
+  database: Database,
+  learnerId: string,
+  resourceId: string,
+  completed: boolean,
+) {
+  const row = await learnerResource(database, learnerId, resourceId);
+  if (row.courseStatus !== 'PUBLISHED') throw READ_ONLY;
+  const { db } = database;
+  if (completed) {
+    await db
+      .insert(resourceCompletions)
+      .values({ enrolmentId: row.enrolmentId, resourceId })
+      .onConflictDoNothing();
+  } else {
+    await db
+      .delete(resourceCompletions)
+      .where(
+        and(
+          eq(resourceCompletions.enrolmentId, row.enrolmentId),
+          eq(resourceCompletions.resourceId, resourceId),
+        ),
+      );
+  }
 }
 
 const summaryColumns = {
@@ -132,8 +180,8 @@ export async function getLearnerCourse(
   courseId: string,
 ): Promise<LearnerCourse> {
   const { db } = database;
-  const [course] = await db
-    .select({ ...summaryColumns, description: courses.description })
+  const [row] = await db
+    .select({ ...summaryColumns, description: courses.description, enrolmentId: enrolments.id })
     .from(courses)
     .innerJoin(enrolments, eq(enrolments.courseId, courses.id))
     .where(
@@ -144,8 +192,10 @@ export async function getLearnerCourse(
         CURRENT_ENROLMENT,
       ),
     );
-  if (course === undefined) throw NOT_FOUND;
+  if (row === undefined) throw NOT_FOUND;
+  const { enrolmentId, ...course } = row;
   const progress = await courseProgress(db, learnerId, courseId);
+  const done = await learnerProgress(db, courseId, enrolmentId);
 
   const moduleRows = await db
     .select({ id: modules.id, title: modules.title, description: modules.description })
@@ -192,6 +242,7 @@ export async function getLearnerCourse(
   return {
     ...course,
     enrolledAt: course.enrolledAt.toISOString(),
+    progress: done.course,
     assessments: progress.assessments.map((a) => a.summary),
     modules: moduleRows.map((m) => {
       const lockedReason = progress.moduleLocks.get(m.id) ?? null;
@@ -200,6 +251,7 @@ export async function getLearnerCourse(
         ...m,
         locked: lockedReason !== null,
         lockedReason,
+        progress: done.module(m.id),
         topics:
           lockedReason !== null
             ? []
@@ -219,6 +271,7 @@ export async function getLearnerCourse(
                       isRequired,
                       fileName,
                       sizeBytes,
+                      completed: done.completed.has(id),
                     })),
                 })),
       };

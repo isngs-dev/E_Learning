@@ -28,6 +28,7 @@ import {
   getLearnerCourse,
   learnerResourceLink,
   listLearnerCourses,
+  setResourceCompletion,
 } from './delivery.ts';
 import {
   addModule,
@@ -345,6 +346,33 @@ export const courseRoutes: FastifyPluginCallbackZod<CourseRouteOptions> = (
       return getLearnerCourse(database, learnerId, request.params.id);
     },
   );
+
+  for (const [method, completed] of [
+    ['put', true],
+    ['delete', false],
+  ] as const) {
+    app[method](
+      '/api/v1/learner/resources/:id/completion',
+      {
+        config: learner,
+        schema: {
+          summary: completed ? 'Mark a resource complete' : 'Undo marking a resource complete',
+          tags,
+          params: IdParamsSchema,
+          response: { 204: NoContent },
+        },
+      },
+      async (request, reply) => {
+        await setResourceCompletion(
+          database,
+          requireAuth(request).user.id,
+          request.params.id,
+          completed,
+        );
+        return reply.status(204).send();
+      },
+    );
+  }
 
   app.get(
     '/api/v1/learner/resources/:id/file',

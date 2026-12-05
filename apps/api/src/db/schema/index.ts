@@ -4,3 +4,4 @@ export * from './identity.ts';
 export * from './courses.ts';
 export * from './assessments.ts';
 export * from './attempts.ts';
+export * from './progress.ts';

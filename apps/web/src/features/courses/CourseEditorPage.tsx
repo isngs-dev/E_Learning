@@ -270,7 +270,10 @@ export function CourseEditorPage() {
         )}
         <Link to={`/admin/courses/${data.id}/assessments`}>Assessments</Link>
         {data.status !== 'DRAFT' && (
-          <Link to={`/admin/enrolments?courseId=${data.id}`}>View enrolments</Link>
+          <>
+            <Link to={`/admin/enrolments?courseId=${data.id}`}>View enrolments</Link>
+            <Link to={`/admin/courses/${data.id}/performance`}>Performance</Link>
+          </>
         )}
       </div>
 

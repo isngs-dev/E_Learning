@@ -269,3 +269,54 @@
   color: var(--color-warning);
   font-weight: var(--weight-medium);
 }
+
+.progress {
+  display: grid;
+  gap: var(--space-2);
+  max-width: var(--measure);
+  padding: var(--space-4);
+  background: var(--color-surface);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-panel);
+}
+
+.progressLabel {
+  margin: 0;
+  font-size: var(--text-body);
+  font-weight: var(--weight-semibold);
+}
+
+/* Native progress element, styled; the text above carries the value. */
+.progressBar {
+  appearance: none;
+  width: 100%;
+  height: 0.5rem;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: var(--color-border);
+  overflow: hidden;
+}
+
+.progressBar::-webkit-progress-bar {
+  background: var(--color-border);
+}
+
+.progressBar::-webkit-progress-value {
+  background: var(--color-brand);
+}
+
+.progressBar::-moz-progress-bar {
+  background: var(--color-brand);
+}
+
+.completion {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+}
+
+.completionError {
+  color: var(--color-danger);
+  font-size: var(--text-label);
+}

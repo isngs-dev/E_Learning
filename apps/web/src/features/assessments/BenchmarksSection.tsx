@@ -24,20 +24,10 @@ import {
   updateBenchmark,
 } from './api.ts';
 import styles from './Assessments.module.css';
-import { METRIC_LABELS } from './labels.ts';
+import { METRIC_LABELS, ruleText } from './labels.ts';
 
 type Editing = { mode: 'create' } | { mode: 'edit'; benchmark: Benchmark } | null;
 type Notice = { tone: 'success' | 'danger'; text: string } | null;
-
-/** "Post-assessment score ≥ 80% · Module one" */
-export function ruleText(b: Benchmark): string {
-  const { label, unit } = METRIC_LABELS[b.metric];
-  const scope =
-    b.metric === 'OBJECTIVE_SCORE'
-      ? `“${b.objectiveStatement ?? ''}”`
-      : (b.moduleTitle ?? 'Whole course');
-  return `${label} ≥ ${String(b.threshold)}${unit} · ${scope}`;
-}
 
 export function BenchmarksSection({
   courseId,
@@ -113,7 +103,12 @@ export function BenchmarksSection({
                 <span className={styles.rowTitle}>
                   {b.name} {b.isKra && <span className={styles.kra}>KRA</span>}
                 </span>
-                <span className={styles.meta}>{ruleText(b)}</span>
+                <span className={styles.meta}>
+                  {ruleText({
+                    ...b,
+                    scope: b.metric === 'OBJECTIVE_SCORE' ? b.objectiveStatement : b.moduleTitle,
+                  })}
+                </span>
               </span>
               <span className={styles.side}>
                 {b.status === 'ARCHIVED' && <StatusLabel tone="neutral">Archived</StatusLabel>}

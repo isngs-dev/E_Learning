@@ -119,16 +119,20 @@ Sprint 5 deviations from the Sprint 0 draft:
 
 - Submission is idempotent through the attempt row lock and the forward-only status, so there is no `submission_key` and no separate `SUBMITTED` status. `VOID` is not used yet.
 - One grade per response with no `superseded_by` or `rubric_scores`: regrading is not in scope. A regrade would add a superseding row.
-- `attempt_objective_results` is deferred to Sprint 6, where per-objective scores are first used. They can be computed from `response_grades` and `assessment_item_objectives` for every existing attempt.
+- `attempt_objective_results` was deferred to Sprint 6, which computes objective scores on read instead (see Performance).
 - `attempt_grants` is new: the allowed attempts are `1 + grants` (D-02).
 - `deadline_at` (migration 0007, D-03 revised) is fixed at start from the version's `policy.timeLimitMinutes`. Whether an attempt timed out is derived (`submitted_at >= deadline_at`), not stored.
 
 ### Performance (Sprint 6)
 
-| Table                   | Key columns                                                                                                                                                                                              | Notes                                                                                            |
-| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| `benchmarks`            | `course_id`, `name`, `is_kra`, `metric` (`POST_SCORE`\|`IMPROVEMENT`\|`OBJECTIVE_SCORE`), `module_id?`, `objective_id?` (iff `OBJECTIVE_SCORE`), `threshold` (0–100), `archived_at`; created in Sprint 4 | `supersedes_id` added in Sprint 6, when edits after the first evaluation create a new row (D-14) |
-| `benchmark_evaluations` | `benchmark_id`, `enrolment_id`, `value`, `achieved`, `rule_version`, `evaluated_at`, source result ids                                                                                                   | Recomputed only by the engine, never by AI                                                       |
+| Table                  | Key columns                                                                                                                                                                                              | Notes                                                                                |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| `benchmarks`           | `course_id`, `name`, `is_kra`, `metric` (`POST_SCORE`\|`IMPROVEMENT`\|`OBJECTIVE_SCORE`), `module_id?`, `objective_id?` (iff `OBJECTIVE_SCORE`), `threshold` (0–100), `archived_at`; created in Sprint 4 | Edited in place; the audit event keeps the rule before and after (D-44)              |
+| `resource_completions` | `enrolment_id`, `resource_id`, `completed_at`                                                                                                                                                            | `unique (enrolment_id, resource_id)`; undoing deletes the row (D-12). Migration 0008 |
+
+Sprint 6 deviations from the Sprint 0 draft:
+
+- No `benchmark_evaluations`, `supersedes_id` or `attempt_objective_results`. Benchmark results, objective scores and changes are computed when read from `attempt_results`, `response_grades` and `assessment_item_objectives`, which cannot change, so the same inputs always give the same figures (`docs/SCORING.md`). The performance module reads a course in a fixed number of queries.
 
 Pre/post deltas and improvement levels are **computed** by the performance module from `attempt_results`; a materialised snapshot table is added only if load testing shows it is needed.
 

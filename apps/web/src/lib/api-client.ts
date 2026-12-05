@@ -115,13 +115,19 @@ export async function postJson(
   return sendJson('POST', path, body, schema);
 }
 
-/** Same-origin JSON PUT with a validated response body. */
+/** Same-origin JSON PUT. Returns the validated body, or undefined when no schema is given. */
 export async function putJson<T extends z.ZodType>(
   path: string,
   body: unknown,
   schema: T,
-): Promise<z.infer<T>> {
-  return sendJson('PUT', path, body, schema) as Promise<z.infer<T>>;
+): Promise<z.infer<T>>;
+export async function putJson(path: string, body?: unknown): Promise<undefined>;
+export async function putJson(
+  path: string,
+  body: unknown = {},
+  schema?: z.ZodType,
+): Promise<unknown> {
+  return sendJson('PUT', path, body, schema);
 }
 
 /** Same-origin DELETE without a response body. */

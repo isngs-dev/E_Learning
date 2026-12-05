@@ -6,7 +6,7 @@ import {
   type Answer,
 } from '@elearning/contracts';
 import { queryOptions } from '@tanstack/react-query';
-import { getJson, postJson, putJson } from '../../lib/api-client.ts';
+import { deleteJson, getJson, postJson, putJson } from '../../lib/api-client.ts';
 
 export const myCoursesQuery = () =>
   queryOptions({
@@ -24,6 +24,12 @@ export const myCourseQuery = (id: string) =>
         signal,
       }),
   });
+
+/** Marks a resource complete, or undoes it (D-12). */
+export const setResourceCompleted = (resourceId: string, completed: boolean) => {
+  const path = `/api/v1/learner/resources/${encodeURIComponent(resourceId)}/completion`;
+  return completed ? putJson(path) : deleteJson(path);
+};
 
 /** Same-origin link that checks access, then redirects to a 5-minute file link. */
 export const learnerFileUrl = (resourceId: string) =>

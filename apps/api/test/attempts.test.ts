@@ -5,6 +5,8 @@ import {
   type AdminAttempt,
   type AssessmentAttemptsResponse,
   type AssessmentItemInput,
+  type CoursePerformance,
+  type LearnerPerformance,
   type GradingQueueResponse,
   type LearnerAssessment,
   type LearnerCourse,
@@ -22,11 +24,13 @@ import {
   attemptResults,
   attempts,
   auditEvents,
+  batches,
   courses,
   enrolments,
   fileObjects,
   learningResources,
   modules,
+  resourceCompletions,
   responseGrades,
   responses,
   topics,
@@ -68,7 +72,7 @@ afterAll(async () => {
   await owner.end();
 });
 
-type Method = 'GET' | 'POST' | 'PUT';
+type Method = 'GET' | 'POST' | 'PUT' | 'DELETE';
 
 function call(method: Method, url: string, payload?: object, cookie?: string) {
   return app.inject({
@@ -698,5 +702,289 @@ describe('time limits (D-03 revised)', () => {
     // Past the 30 minutes the version was published with, within the 60-minute session.
     travel(45 * 60_000);
     await ok(save(learner, attempt.id, attempt.items[0]?.id ?? '', null));
+  });
+});
+
+describe('progress (S6.1, S6.2)', () => {
+  it('counts required resources the learner marks and assessments they submit', async () => {
+    const { course, m1, resourceId, objectiveId } = await newCourse();
+    const [topic] = await database.db.select().from(topics).where(eq(topics.moduleId, m1.id));
+    const [file] = await database.db
+      .insert(fileObjects)
+      .values({
+        storageKey: `test/${randomUUID()}`,
+        originalFilename: 'Extra.pdf',
+        mimeType: 'application/pdf',
+        sizeBytes: 10,
+        status: 'AVAILABLE',
+        uploadedBy: admin.user.id,
+      })
+      .returning();
+    const [optional] = await database.db
+      .insert(learningResources)
+      .values({
+        topicId: topic?.id ?? '',
+        fileObjectId: file?.id ?? '',
+        title: 'Extra reading',
+        kind: 'PDF',
+        isRequired: false,
+        position: 2,
+      })
+      .returning();
+    const { items } = questions(objectiveId);
+    const pre = await published(course.id, 'COURSE_PRE', items);
+    await published(course.id, 'COURSE_POST', items);
+    const learner = await newLearner(course.id);
+    const view = () => ok<LearnerCourse>(learner.as('GET', `/api/v1/learner/courses/${course.id}`));
+    const mark = (id: string, method: 'PUT' | 'DELETE' = 'PUT') =>
+      learner.as(method, `/api/v1/learner/resources/${id}/completion`);
+
+    // One required resource and two assessments count; the optional resource does not.
+    let c = await view();
+    expect(c.progress).toEqual({ done: 0, total: 3, percent: 0 });
+    // Module one is locked behind the course pre-assessment.
+    expect((await mark(resourceId)).statusCode).toBe(404);
+
+    await submitBlank(learner, pre.id);
+    c = await view();
+    expect(c.progress).toEqual({ done: 1, total: 3, percent: 33 });
+    expect(c.modules.map((m) => m.progress)).toEqual([
+      { done: 0, total: 1, percent: 0 },
+      { done: 0, total: 0, percent: null },
+    ]);
+
+    // Opening the file records nothing.
+    expect(
+      (await learner.as('GET', `/api/v1/learner/resources/${resourceId}/file`)).statusCode,
+    ).toBe(302);
+    expect(await database.db.select().from(resourceCompletions)).toHaveLength(0);
+
+    expect((await mark(resourceId)).statusCode).toBe(204);
+    expect((await mark(resourceId)).statusCode).toBe(204);
+    expect((await mark(optional?.id ?? '')).statusCode).toBe(204);
+    c = await view();
+    expect(c.progress).toEqual({ done: 2, total: 3, percent: 66 });
+    expect(c.modules[0]?.progress.percent).toBe(100);
+    expect(c.modules[0]?.topics[0]?.resources.map((r) => [r.title, r.completed])).toEqual([
+      ['Notes', true],
+      ['Extra reading', true],
+    ]);
+    const stored = await database.db.select().from(resourceCompletions);
+    expect(stored).toHaveLength(2);
+    expect(Object.keys(stored[0] ?? {}).sort()).toEqual([
+      'completedAt',
+      'enrolmentId',
+      'id',
+      'resourceId',
+    ]);
+
+    expect((await mark(resourceId, 'DELETE')).statusCode).toBe(204);
+    expect((await mark(resourceId, 'DELETE')).statusCode).toBe(204);
+    expect((await view()).progress.percent).toBe(33);
+
+    // Not enrolled: 404. Admins use their own routes: 403.
+    const stranger = await signedIn('LEARNER');
+    expect(
+      (await stranger.as('PUT', `/api/v1/learner/resources/${resourceId}/completion`)).statusCode,
+    ).toBe(404);
+    expect(
+      (await admin.as('PUT', `/api/v1/learner/resources/${resourceId}/completion`)).statusCode,
+    ).toBe(403);
+
+    // A deactivated course is read-only; a withdrawn enrolment sees nothing.
+    await database.db
+      .update(courses)
+      .set({ status: 'DEACTIVATED' })
+      .where(eq(courses.id, course.id));
+    const closed = await mark(resourceId);
+    expect([closed.statusCode, code(closed.body)]).toEqual([409, 'course-closed']);
+    await database.db
+      .update(enrolments)
+      .set({ status: 'WITHDRAWN' })
+      .where(eq(enrolments.id, learner.enrolmentId));
+    expect((await mark(resourceId)).statusCode).toBe(404);
+  });
+});
+
+describe('scores, change, objectives and benchmarks (S6.3–S6.6)', () => {
+  it('computes one learner’s figures from the latest graded attempts', async () => {
+    const { course, m1, objectiveId: a } = await newCourse();
+    const b = (
+      await ok<{ id: string }>(
+        admin.as('POST', `/api/v1/admin/courses/${course.id}/objectives`, { statement: 'Report' }),
+      )
+    ).id;
+    const right = option('CO2', true);
+    const wrong = option('Water');
+    // Two marks on objective A, one on B; post-assessments copy the same questions.
+    const items = (): AssessmentItemInput[] => [
+      {
+        question: { type: 'SINGLE_CHOICE', stem: 'Which extinguisher?', options: [right, wrong] },
+        marks: 2,
+        objectiveIds: [a],
+      },
+      {
+        question: { type: 'TRUE_FALSE', stem: 'Report every near miss?', answer: true },
+        marks: 1,
+        objectiveIds: [b],
+      },
+    ];
+    const pre = await published(course.id, 'COURSE_PRE', items());
+    const post = await published(course.id, 'COURSE_POST', items());
+    const rule = (body: object) =>
+      ok(admin.as('POST', `/api/v1/admin/courses/${course.id}/benchmarks`, body));
+    await rule({ name: 'Final score', isKra: true, metric: 'POST_SCORE', threshold: 67 });
+    await rule({ name: 'Growth', isKra: false, metric: 'IMPROVEMENT', threshold: 30 });
+    await rule({
+      name: 'Extinguishers',
+      isKra: true,
+      metric: 'OBJECTIVE_SCORE',
+      objectiveId: a,
+      threshold: 80,
+    });
+    await rule({
+      name: 'Module one score',
+      isKra: false,
+      metric: 'POST_SCORE',
+      moduleId: m1.id,
+      threshold: 50,
+    });
+
+    const learner = await newLearner(course.id);
+    const answer = async (assessmentId: string, choice: string, value: boolean) => {
+      const { attempt } = await startOk(learner, assessmentId);
+      const [q1, q2] = attempt.items;
+      await ok(
+        save(learner, attempt.id, q1?.id ?? '', { type: 'SINGLE_CHOICE', optionId: choice }),
+      );
+      await ok(save(learner, attempt.id, q2?.id ?? '', { type: 'TRUE_FALSE', value }));
+      await ok(submit(learner, attempt.id));
+    };
+    await answer(pre.id, wrong.id, true); // 1/3
+    await answer(post.id, right.id, false); // 2/3
+    const figures = () =>
+      ok<LearnerPerformance>(
+        admin.as('GET', `/api/v1/admin/enrolments/${learner.enrolmentId}/performance`),
+      );
+
+    let f = await figures();
+    expect(f.results.map((r) => [r.stage, r.percentage, r.passed])).toEqual([
+      ['COURSE_PRE', '33.33', false],
+      ['COURSE_POST', '66.67', false],
+    ]);
+    expect(f.comparisons[0]).toMatchObject({
+      moduleId: null,
+      pre: '33.33',
+      post: '66.67',
+      change: '+33.34',
+    });
+    expect(
+      f.objectives.map((o) => [o.statement, o.pre?.percentage, o.post?.percentage, o.strength]),
+    ).toEqual([
+      ['Stay safe', '0.00', '100.00', 'STRONG'],
+      ['Report', '100.00', '0.00', 'WEAK'],
+    ]);
+    const met = (x: LearnerPerformance) =>
+      Object.fromEntries(x.benchmarks.map((r) => [r.name, [r.value, r.met]]));
+    expect(met(f)).toEqual({
+      Extinguishers: ['100.00', true],
+      'Final score': ['66.67', false], // 2/3 is below 67 even though it is shown as 66.67
+      Growth: ['+33.34', true],
+      'Module one score': [null, null], // no module post-assessment: not measured
+    });
+
+    // Another attempt: the latest graded one counts.
+    await ok(
+      admin.as('POST', `/api/v1/admin/assessments/${post.id}/attempt-grants`, {
+        enrolmentId: learner.enrolmentId,
+      }),
+    );
+    await answer(post.id, right.id, true); // 3/3
+    f = await figures();
+    expect(f.results.find((r) => r.stage === 'COURSE_POST')).toMatchObject({
+      attemptNo: 2,
+      percentage: '100.00',
+      passed: true,
+    });
+    expect(f.comparisons[0]?.change).toBe('+66.67');
+    expect(met(f)['Final score']).toEqual(['100.00', true]);
+    expect(f.objectives[1]?.strength).toBe('STRONG');
+
+    // Course view: another learner in a batch, a withdrawn learner left out.
+    const [batch] = await database.db
+      .insert(batches)
+      .values({ name: `Batch ${randomUUID().slice(0, 6)}` })
+      .returning();
+    const other = await newLearner(course.id);
+    await database.db
+      .update(enrolments)
+      .set({ batchId: batch?.id ?? null })
+      .where(eq(enrolments.id, other.enrolmentId));
+    const gone = await newLearner(course.id);
+    await database.db
+      .update(enrolments)
+      .set({ status: 'WITHDRAWN' })
+      .where(eq(enrolments.id, gone.enrolmentId));
+    const coursePage = (query = '') =>
+      ok<CoursePerformance>(
+        admin.as('GET', `/api/v1/admin/courses/${course.id}/performance${query}`),
+      );
+
+    const all = await coursePage();
+    expect(all.rows.map((r) => r.enrolmentId).sort()).toEqual(
+      [learner.enrolmentId, other.enrolmentId].sort(),
+    );
+    const mine = all.rows.find((r) => r.enrolmentId === learner.enrolmentId);
+    // The row agrees with the individual view.
+    expect(mine).toMatchObject({
+      progress: f.progress.percent,
+      pre: '33.33',
+      post: '100.00',
+      change: '+66.67',
+      postPassed: true,
+      benchmarksMet: 3,
+      benchmarksMeasured: 3,
+    });
+    expect(all.summary).toEqual({
+      learners: 2,
+      averageProgress: '33.00', // 66 and 0
+      averagePre: '33.33',
+      averagePost: '100.00',
+      averageChange: '+66.67',
+      postResults: 1,
+      postPassed: 1,
+    });
+    expect(
+      Object.fromEntries(all.benchmarks.map((r) => [r.name, [r.scope, r.measured, r.met]])),
+    ).toEqual({
+      Extinguishers: ['Stay safe', 1, 1],
+      'Final score': [null, 1, 1],
+      Growth: [null, 1, 1],
+      'Module one score': ['Module one', 0, 0],
+    });
+
+    const one = await coursePage(`?batchId=${batch?.id ?? ''}`);
+    expect(one.rows.map((r) => [r.enrolmentId, r.batch?.name])).toEqual([
+      [other.enrolmentId, batch?.name],
+    ]);
+    expect(one.summary).toMatchObject({ learners: 1, averagePre: null, averageChange: null });
+
+    // Roles and missing records.
+    expect(
+      (await learner.as('GET', `/api/v1/admin/courses/${course.id}/performance`)).statusCode,
+    ).toBe(403);
+    expect(
+      (await call('GET', `/api/v1/admin/enrolments/${learner.enrolmentId}/performance`)).statusCode,
+    ).toBe(401);
+    expect(
+      (await admin.as('GET', `/api/v1/admin/courses/${randomUUID()}/performance`)).statusCode,
+    ).toBe(404);
+    expect(
+      (await admin.as('GET', `/api/v1/admin/enrolments/${randomUUID()}/performance`)).statusCode,
+    ).toBe(404);
+    expect(
+      (await admin.as('GET', `/api/v1/admin/courses/${course.id}/performance?batchId=x`))
+        .statusCode,
+    ).toBe(400);
   });
 });

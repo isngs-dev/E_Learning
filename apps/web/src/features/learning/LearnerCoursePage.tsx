@@ -1,4 +1,4 @@
-import type { LearnerAssessmentSummary, LearnerResource } from '@elearning/contracts';
+import type { LearnerAssessmentSummary, LearnerResource, Progress } from '@elearning/contracts';
 import {
   ArrowLeftIcon,
   DownloadSimpleIcon,
@@ -6,17 +6,18 @@ import {
   LockSimpleIcon,
   PlayIcon,
 } from '@phosphor-icons/react';
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { Banner } from '../../design-system/components/Banner.tsx';
 import { Button } from '../../design-system/components/Button.tsx';
+import { Checkbox } from '../../design-system/components/Checkbox.tsx';
 import { PageHeader } from '../../design-system/components/PageHeader.tsx';
 import { StatusLabel } from '../../design-system/components/StatusLabel.tsx';
 import { ApiError } from '../../lib/api-client.ts';
 import { STAGE_LABELS } from '../assessments/labels.ts';
 import { formatBytes, KIND_LABELS } from '../courses/labels.ts';
-import { learnerFileUrl, myCourseQuery } from './api.ts';
+import { learnerFileUrl, myCourseQuery, setResourceCompleted } from './api.ts';
 import { assessmentStatus, resultText } from './labels.ts';
 import styles from './Learning.module.css';
 
@@ -66,8 +67,29 @@ function VideoPlayer({ resource }: { resource: LearnerResource }) {
   );
 }
 
-function ResourceItem({ resource }: { resource: LearnerResource }) {
+/** "2 of 3 done · 66%". Nothing when the course or module has nothing to do. */
+const progressText = (p: Progress) =>
+  p.percent === null
+    ? null
+    : `${String(p.done)} of ${String(p.total)} done · ${String(p.percent)}%`;
+
+function ResourceItem({
+  courseId,
+  resource,
+  readOnly,
+}: {
+  courseId: string;
+  resource: LearnerResource;
+  readOnly: boolean;
+}) {
   const [playing, setPlaying] = useState(false);
+  const queryClient = useQueryClient();
+  const mark = useMutation({
+    mutationFn: (completed: boolean) => setResourceCompleted(resource.id, completed),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: myCourseQuery(courseId).queryKey }),
+  });
+  // Shows the learner's choice at once; the page reloads the course when it is saved.
+  const completed = mark.isPending ? mark.variables : resource.completed;
   const meta = `${KIND_LABELS[resource.kind]} · ${formatBytes(resource.sizeBytes)} · ${
     resource.isRequired ? 'Required' : 'Optional'
   }`;
@@ -113,6 +135,23 @@ function ResourceItem({ resource }: { resource: LearnerResource }) {
         )}
       </div>
       {playing && <VideoPlayer resource={resource} />}
+      <div className={styles.completion}>
+        <Checkbox
+          aria-label={`Completed: ${resource.title}`}
+          isSelected={completed}
+          isDisabled={readOnly}
+          onChange={(value) => {
+            mark.mutate(value);
+          }}
+        >
+          Completed
+        </Checkbox>
+        {mark.isError && (
+          <span role="alert" className={styles.completionError}>
+            {mark.error.message}
+          </span>
+        )}
+      </div>
     </li>
   );
 }
@@ -235,6 +274,23 @@ export function LearnerCoursePage() {
       {data.status === 'DEACTIVATED' && (
         <Banner tone="info">This course has been closed. You can still read its materials.</Banner>
       )}
+      {data.progress.percent !== null && (
+        <section className={styles.progress} aria-labelledby="progress-heading">
+          <h2 id="progress-heading" className={styles.progressLabel}>
+            Your progress
+          </h2>
+          <p className={styles.meta}>{progressText(data.progress)}</p>
+          <progress
+            className={styles.progressBar}
+            value={data.progress.percent}
+            max={100}
+            aria-labelledby="progress-heading"
+          />
+          <p className={styles.muted}>
+            Mark materials as completed when you have studied them. Submitted assessments count too.
+          </p>
+        </section>
+      )}
       {data.summary !== '' && <p className={styles.lead}>{data.summary}</p>}
       {data.description !== '' && <p className={styles.description}>{data.description}</p>}
 
@@ -246,6 +302,9 @@ export function LearnerCoursePage() {
             <h2 className={styles.moduleTitle}>
               <span className={styles.number}>Module {index + 1}</span> {module.title}
             </h2>
+            {progressText(module.progress) !== null && (
+              <p className={styles.meta}>{progressText(module.progress)}</p>
+            )}
             {module.description !== '' && <p className={styles.muted}>{module.description}</p>}
             <Assessments
               courseId={data.id}
@@ -271,7 +330,12 @@ export function LearnerCoursePage() {
                   ) : (
                     <ul className={styles.resources}>
                       {topic.resources.map((resource) => (
-                        <ResourceItem key={resource.id} resource={resource} />
+                        <ResourceItem
+                          key={resource.id}
+                          courseId={data.id}
+                          resource={resource}
+                          readOnly={data.status !== 'PUBLISHED'}
+                        />
                       ))}
                     </ul>
                   )}

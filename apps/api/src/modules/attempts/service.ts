@@ -32,6 +32,7 @@ import { recordAudit, type AuditContext } from '../audit/record.ts';
 import type { Actor } from '../courses/service.ts';
 import {
   answerProblem,
+  assessmentRank,
   autoMarks,
   calculateResult,
   DEADLINE_GRACE_MS,
@@ -144,14 +145,7 @@ export async function courseProgress(
         isNull(modules.archivedAt),
       ),
     );
-  // Course pre-assessment first, then each module's pre and post, course post last.
-  const rank = (a: (typeof published)[number]) =>
-    a.stage === 'COURSE_PRE'
-      ? -1
-      : a.stage === 'COURSE_POST'
-        ? Number.MAX_SAFE_INTEGER
-        : (a.modulePosition ?? 0) * 2 + Number(a.stage === 'MODULE_POST');
-  published.sort((a, b) => rank(a) - rank(b));
+  published.sort((a, b) => assessmentRank(a) - assessmentRank(b));
 
   const attemptRows = await db
     .select()

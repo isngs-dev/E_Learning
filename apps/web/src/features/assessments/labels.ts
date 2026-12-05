@@ -36,6 +36,13 @@ export const METRIC_LABELS: Record<BenchmarkMetric, { label: string; unit: strin
   OBJECTIVE_SCORE: { label: 'Objective score', unit: '%' },
 };
 
+/** "Post-assessment score ≥ 80% · Module one" */
+export function ruleText(b: { metric: BenchmarkMetric; threshold: number; scope: string | null }) {
+  const { label, unit } = METRIC_LABELS[b.metric];
+  const scope = b.metric === 'OBJECTIVE_SCORE' ? `“${b.scope ?? ''}”` : (b.scope ?? 'Whole course');
+  return `${label} ≥ ${String(b.threshold)}${unit} · ${scope}`;
+}
+
 export const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
 
 /** "3 questions · 10 marks" */

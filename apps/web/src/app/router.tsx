@@ -73,6 +73,20 @@ export const router = createBrowserRouter([
             }),
           },
           {
+            path: 'courses/:courseId/performance',
+            lazy: async () => ({
+              Component: (await import('../features/performance/CoursePerformancePage.tsx'))
+                .CoursePerformancePage,
+            }),
+          },
+          {
+            path: 'courses/:courseId/performance/:enrolmentId',
+            lazy: async () => ({
+              Component: (await import('../features/performance/LearnerPerformancePage.tsx'))
+                .LearnerPerformancePage,
+            }),
+          },
+          {
             path: 'grading',
             lazy: async () => ({
               Component: (await import('../features/grading/GradingPage.tsx')).GradingPage,

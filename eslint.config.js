@@ -6,7 +6,14 @@ import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
   {
-    ignores: ['**/dist/**', '**/coverage/**', '**/playwright-report/**', '**/test-results/**'],
+    // .claude/ holds Claude Code session worktrees: copies of the repository, not its source.
+    ignores: [
+      '**/dist/**',
+      '**/coverage/**',
+      '**/playwright-report/**',
+      '**/test-results/**',
+      '.claude/**',
+    ],
   },
   js.configs.recommended,
   ...tseslint.configs.strictTypeChecked,

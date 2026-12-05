@@ -9,6 +9,7 @@ import type {
   ObjectiveListResponse,
   ProblemDetails,
 } from '@elearning/contracts';
+import { eq } from 'drizzle-orm';
 import pg from 'pg';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app.ts';
@@ -678,6 +679,15 @@ describe('benchmarks and KRAs (S4.6)', () => {
       name: 'Course post score',
       threshold: 70,
       isKra: false,
+    });
+    // Results use the current rule, so the audit keeps the rule it replaced.
+    const [update] = await database.db
+      .select()
+      .from(auditEvents)
+      .where(eq(auditEvents.action, 'benchmark.updated'));
+    expect(update?.metadata).toMatchObject({
+      before: { name: 'Post score', isKra: true, metric: 'POST_SCORE', threshold: 80 },
+      after: { name: 'Course post score', isKra: false, metric: 'POST_SCORE', threshold: 70 },
     });
     const archived = await asAdmin('POST', `/api/v1/admin/benchmarks/${id}/archive`);
     expect(archived.json<Benchmark>().status).toBe('ARCHIVED');

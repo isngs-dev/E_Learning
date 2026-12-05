@@ -115,10 +115,11 @@ async function enrolledLearner(
   return { page, context, ...account };
 }
 
+const co2 = option('CO2', true);
 const extinguisher: QuestionContent = {
   type: 'SINGLE_CHOICE',
   stem: 'Which extinguisher suits electrical fires?',
-  options: [option('CO2', true), option('Water')],
+  options: [co2, option('Water')],
 };
 
 test.describe('taking assessments', () => {
@@ -320,6 +321,131 @@ test.describe('taking assessments', () => {
     await expect(l.getByRole('heading', { name: 'Your result' })).toBeFocused();
     await expect(l.getByText('1 of 2 marks · 50.00%')).toBeVisible();
     await expectNoAccessibilityViolations(l);
+    await learner.context.close();
+  });
+});
+
+test.describe('progress and performance', () => {
+  test('a learner marks materials complete and an Admin reviews progress, change and benchmarks', async ({
+    page,
+    browser,
+  }, testInfo) => {
+    test.setTimeout(120_000);
+    const tag = randomUUID().slice(0, 6);
+    const title = `Fire Wardens ${tag}`;
+    const { courseId, objectiveId } = await publishedCourse(page.request, title);
+    const [file] = await sql<{ id: string }>(
+      `insert into file_objects (storage_key, original_filename, mime_type, size_bytes, status, uploaded_by)
+       select $1, 'Wardens.pdf', 'application/pdf', 10, 'AVAILABLE', id from users
+       where email = 'first-admin@example.test' returning id`,
+      [`e2e/${randomUUID()}`],
+    );
+    await sql(
+      `insert into learning_resources (topic_id, file_object_id, title, kind, position)
+       select t.id, $2, 'Warden duties', 'PDF', 1 from topics t
+       join modules m on m.id = t.module_id where m.course_id = $1`,
+      [courseId, file?.id],
+    );
+    const pre = await publish(
+      page.request,
+      courseId,
+      'COURSE_PRE',
+      'Warden basics',
+      [extinguisher],
+      objectiveId,
+    );
+    const post = await publish(
+      page.request,
+      courseId,
+      'COURSE_POST',
+      'Warden check',
+      [extinguisher],
+      objectiveId,
+    );
+    await api(page.request, 'post', `/api/v1/admin/courses/${courseId}/benchmarks`, {
+      name: 'Warden standard',
+      isKra: true,
+      metric: 'POST_SCORE',
+      threshold: 50,
+    });
+    const learner = await enrolledLearner(browser, page.request, testInfo, courseId, 'Rae Learner');
+    const l = learner.page;
+    /** Takes an assessment through the API; the attempt screens are covered above. */
+    const take = async (assessmentId: string, optionId?: string) => {
+      const view = await api<{ attempt: { id: string; items: { id: string }[] } }>(
+        l.request,
+        'post',
+        `/api/v1/learner/assessments/${assessmentId}/attempts`,
+      );
+      if (optionId !== undefined) {
+        await api(
+          l.request,
+          'put',
+          `/api/v1/learner/attempts/${view.attempt.id}/responses/${view.attempt.items[0]?.id ?? ''}`,
+          {
+            answer: { type: 'SINGLE_CHOICE', optionId },
+          },
+        );
+      }
+      await api(l.request, 'post', `/api/v1/learner/attempts/${view.attempt.id}/submit`);
+    };
+
+    await l.goto(`/learner/courses/${courseId}`);
+    const progress = l.getByRole('region', { name: 'Your progress' });
+    await expect(progress).toContainText('0 of 3 done · 0%');
+    await take(pre); // blank: 0 of 1
+    await l.reload();
+    await expect(progress).toContainText('1 of 3 done · 33%');
+    const done = l.getByRole('checkbox', { name: 'Completed: Warden duties' });
+    await expect(done).not.toBeChecked();
+    // Keyboard: Space toggles the checkbox.
+    await done.focus();
+    await l.keyboard.press('Space');
+    await expect(progress).toContainText('2 of 3 done · 66%');
+    await expect(l.getByText('1 of 1 done · 100%')).toBeVisible();
+    await expectNoAccessibilityViolations(l);
+    await expectNoHorizontalScroll(l);
+    await l.reload();
+    await expect(done).toBeChecked();
+
+    await page.goto(`/admin/courses/${courseId}`);
+    await page.getByRole('link', { name: 'Performance', exact: true }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Performance' })).toBeVisible();
+    const learners = page.getByRole('region', { name: /^Learners:/ });
+    const row = learners.getByRole('row', { name: /Rae Learner/ });
+    await expect(row).toContainText('66%');
+    await expect(row).toContainText('0.00%');
+    await expect(
+      page.getByRole('region', { name: /^Benchmarks and KRAs: how many/ }),
+    ).toContainText('0 of 0 measured');
+    await expectNoAccessibilityViolations(page);
+    await expectNoHorizontalScroll(page);
+
+    // A batch with nobody in it.
+    const batchName = `Night shift ${tag}`;
+    await api(page.request, 'post', '/api/v1/admin/batches', { name: batchName });
+    await page.reload();
+    await page.getByRole('button', { name: / Batch$/ }).click();
+    await page.getByRole('option', { name: batchName, exact: true }).click();
+    await expect(page.getByText('Nobody in this batch is enrolled on this course.')).toBeVisible();
+    await page.getByRole('button', { name: / Batch$/ }).click();
+    await page.getByRole('option', { name: 'All batches', exact: true }).click();
+
+    await take(post, co2.id); // 1 of 1
+    await page.reload();
+    await row.getByRole('link', { name: 'Rae Learner' }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Rae Learner' })).toBeVisible();
+    await expect(page.getByRole('region', { name: /scores and the change/ })).toContainText(
+      '+100.00 points',
+    );
+    const objectives = page.getByRole('region', { name: /Score per learning objective/ });
+    await expect(objectives).toContainText('Use the right extinguisher');
+    await expect(objectives).toContainText('Strong');
+    const rules = page.getByRole('region', { name: 'Benchmarks and KRAs for this learner' });
+    await expect(rules).toContainText('Post-assessment score ≥ 50% · Whole course');
+    await expect(rules).toContainText('Met');
+    await expectNoAccessibilityViolations(page);
+    await expectNoHorizontalScroll(page);
     await learner.context.close();
   });
 });

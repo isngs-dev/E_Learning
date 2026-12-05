@@ -170,6 +170,14 @@ export const UploadCompleteRequestSchema = ResourceInputSchema.extend({
     .max(10_000),
 });
 
+/** Done ÷ total as a whole percent rounded down; `percent` is null when nothing counts
+ * (docs/SCORING.md). */
+export const ProgressSchema = z.object({
+  done: z.number().int().min(0),
+  total: z.number().int().min(0),
+  percent: z.number().int().min(0).max(100).nullable(),
+});
+
 export const LearnerResourceSchema = z.object({
   id: z.uuid(),
   title: z.string(),
@@ -178,6 +186,8 @@ export const LearnerResourceSchema = z.object({
   isRequired: z.boolean(),
   fileName: z.string(),
   sizeBytes: z.number().int(),
+  /** Marked complete by the learner (D-12). */
+  completed: z.boolean(),
 });
 
 export const LearnerCourseSummarySchema = z.object({
@@ -200,9 +210,11 @@ export const LearnerCourseSchema = LearnerCourseSummarySchema.extend({
     moduleOutline(LearnerResourceSchema).extend({
       locked: z.boolean(),
       lockedReason: z.string().nullable(),
+      progress: ProgressSchema,
     }),
   ),
   assessments: z.array(LearnerAssessmentSummarySchema),
+  progress: ProgressSchema,
 });
 
 export type CourseInput = z.input<typeof CourseInputSchema>;
@@ -216,6 +228,7 @@ export type AdminResource = z.infer<typeof AdminResourceSchema>;
 export type UploadStartResponse = z.infer<typeof UploadStartResponseSchema>;
 export type UploadPartsResponse = z.infer<typeof UploadPartsResponseSchema>;
 export type UploadCompleteRequest = z.infer<typeof UploadCompleteRequestSchema>;
+export type Progress = z.infer<typeof ProgressSchema>;
 export type LearnerResource = z.infer<typeof LearnerResourceSchema>;
 export type LearnerCourseSummary = z.infer<typeof LearnerCourseSummarySchema>;
 export type LearnerCourse = z.infer<typeof LearnerCourseSchema>;

@@ -7,3 +7,5 @@ package-lock.json
 apps/api/drizzle/meta
 # Governance documents are maintained by stakeholders; do not reformat them.
 /*.md
+# Claude Code session worktrees are copies of the repository.
+.claude/
