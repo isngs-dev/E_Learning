@@ -56,7 +56,7 @@ services:
     dockerContext: .
     region: frankfurt # PLACEHOLDER — pending D-28
     plan: standard # PLACEHOLDER — pending D-29
-    numInstances: 1 # raise only after load testing (Sprint 9)
+    numInstances: 1 # raise after measuring on staging (Sprint 9 and 10 numbers are local)
     healthCheckPath: /health/ready
     preDeployCommand: node apps/api/dist/db/migrate.js
     # First Admin, once, from a Render shell:
@@ -67,6 +67,10 @@ services:
         value: production
       - key: TRUST_PROXY
         value: 'true'
+      # API processes per instance: the plan's CPU count, checked on staging (D-29).
+      # Each opens up to about 20 database connections; stay within the database plan's limit.
+      - key: WEB_CONCURRENCY
+        value: '1' # PLACEHOLDER — pending D-29
       # D-35: Admins need an authenticator app. Startup refuses false in production.
       - key: ADMIN_MFA_REQUIRED
         value: 'true'

@@ -2,7 +2,7 @@ import type { AdminDashboard } from '@elearning/contracts';
 import { and, asc, count, eq, inArray } from 'drizzle-orm';
 import type { Db } from '../../db/client.ts';
 import { attempts, certificates, courses, enrolments, users } from '../../db/schema/index.ts';
-import { coursePerformance } from './service.ts';
+import { coursesPerformance } from './service.ts';
 
 const CURRENT = ['ACTIVE', 'COMPLETED'] as const;
 
@@ -18,7 +18,7 @@ function tally<K extends string>(keys: readonly K[], rows: { key: K; n: number }
  * Admin overview (R-DSH-01). Course rows reuse the course analytics summary, so the figures
  * match the course page by construction.
  */
-// ponytail: one analytics load per course (about 50 ms each, run concurrently); add a snapshot table if Sprint 9 load tests show it is slow.
+// ponytail: every listed course's facts in memory at once; add a snapshot table if course counts grow large.
 export async function adminDashboard(db: Db): Promise<AdminDashboard> {
   const learnerRows = await db
     .select({ key: users.status, n: count() })
@@ -58,23 +58,22 @@ export async function adminDashboard(db: Db): Promise<AdminDashboard> {
   const enrolmentCounts = tally(['ACTIVE', 'COMPLETED', 'WITHDRAWN'], enrolmentRows);
   const certificateCounts = tally(['ISSUED', 'REVOKED'], certificateRows);
 
-  // Concurrent; the connection pool caps how many run at once.
-  const rows = await Promise.all(
-    listed.map(async ({ id }) => {
-      const { course, summary } = await coursePerformance(db, id, null);
-      return {
-        course,
-        learners: summary.learners,
-        averageProgress: summary.averageProgress,
-        averagePre: summary.averagePre,
-        averagePost: summary.averagePost,
-        averageChange: summary.averageChange,
-        postResults: summary.postResults,
-        postPassed: summary.postPassed,
-        certificates: validPerCourse.find((c) => c.courseId === id)?.n ?? 0,
-      };
-    }),
-  );
+  const rows = (
+    await coursesPerformance(
+      db,
+      listed.map((c) => c.id),
+    )
+  ).map(({ course, summary }) => ({
+    course,
+    learners: summary.learners,
+    averageProgress: summary.averageProgress,
+    averagePre: summary.averagePre,
+    averagePost: summary.averagePost,
+    averageChange: summary.averageChange,
+    postResults: summary.postResults,
+    postPassed: summary.postPassed,
+    certificates: validPerCourse.find((c) => c.courseId === course.id)?.n ?? 0,
+  }));
 
   return {
     learners: {

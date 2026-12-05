@@ -4,26 +4,26 @@ Status on 2026-12-05 (Sprint 9). **Not ready to deploy.** The hosting region and
 
 ## 1. Checklist
 
-| Item                                                                       | State                           | Evidence or next action                                                                                    |
-| -------------------------------------------------------------------------- | ------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| Admin two-step sign-in (D-35)                                              | Done                            | Integration and E2E tests. Production refuses `ADMIN_MFA_REQUIRED=false`                                   |
-| Malware scanning of uploads (D-37)                                         | Done (local)                    | Unit tests against a fake clamd; integration tests; real ClamAV rejects EICAR; full E2E with ClamAV on     |
-| Security review (Security.md §10)                                          | Done                            | Section 4. No critical or high findings open                                                               |
-| Dependency and secret scanning                                             | Done                            | `npm audit` (4 moderate, development tool only); gitleaks over the full history: no leaks                  |
-| Authorisation tests cover sensitive resources                              | Done                            | Route inventory (section 4) plus integration tests per sprint                                              |
-| TLS, secure cookies, security headers                                      | Local only                      | Headers and cookies tested (`app.test.ts`). TLS and `__Host-` cookies verified once a Render domain exists |
-| Production debug mode off; error pages do not disclose internals           | Done                            | API docs only outside production; 500 answers are generic; source maps off                                 |
-| Backup and restore tested                                                  | Done (local)                    | Section 6                                                                                                  |
-| Migration plan and rehearsal                                               | Done (local)                    | Section 6: Sprint 8 data upgraded to Sprint 9                                                              |
-| Rollback plan and rehearsal                                                | Done (local)                    | Section 6: Sprint 8 image on the Sprint 9 database                                                         |
-| Runbooks: deploy, rollback, backup, incident, rotation, MFA reset, scanner | Done                            | RUNBOOKS.md                                                                                                |
-| Load test at the provisional workload (D-22)                               | Done (local), target partly met | Section 5. Hosted measurement waits for staging                                                            |
-| Monitoring and alerting                                                    | Planned                         | Section 3. Configured when the Render services exist                                                       |
-| Hosting region and accounts (D-28), plans (D-29)                           | **Waiting**                     | Your decision                                                                                              |
-| Staging environment, staging UAT                                           | **Waiting**                     | Needs D-28                                                                                                 |
-| ClamAV private service on Render                                           | **Waiting**                     | Defined in `infra/render/render.draft.yaml`; memory to confirm on the chosen plan                          |
-| Data protection: processing terms, retention, privacy notice               | **Waiting**                     | D-19 (AI), D-28 (residency); audit-log retention to decide                                                 |
-| Explicit deployment approval                                               | **Waiting**                     | After everything above                                                                                     |
+| Item                                                                       | State                                           | Evidence or next action                                                                                    |
+| -------------------------------------------------------------------------- | ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| Admin two-step sign-in (D-35)                                              | Done                                            | Integration and E2E tests. Production refuses `ADMIN_MFA_REQUIRED=false`                                   |
+| Malware scanning of uploads (D-37)                                         | Done (local)                                    | Unit tests against a fake clamd; integration tests; real ClamAV rejects EICAR; full E2E with ClamAV on     |
+| Security review (Security.md §10)                                          | Done                                            | Section 4. No critical or high findings open                                                               |
+| Dependency and secret scanning                                             | Done                                            | `npm audit` (4 moderate, development tool only); gitleaks over the full history: no leaks                  |
+| Authorisation tests cover sensitive resources                              | Done                                            | Route inventory (section 4) plus integration tests per sprint                                              |
+| TLS, secure cookies, security headers                                      | Local only                                      | Headers and cookies tested (`app.test.ts`). TLS and `__Host-` cookies verified once a Render domain exists |
+| Production debug mode off; error pages do not disclose internals           | Done                                            | API docs only outside production; 500 answers are generic; source maps off                                 |
+| Backup and restore tested                                                  | Done (local)                                    | Section 6                                                                                                  |
+| Migration plan and rehearsal                                               | Done (local)                                    | Section 6: Sprint 8 data upgraded to Sprint 9                                                              |
+| Rollback plan and rehearsal                                                | Done (local)                                    | Section 6: Sprint 8 image on the Sprint 9 database                                                         |
+| Runbooks: deploy, rollback, backup, incident, rotation, MFA reset, scanner | Done                                            | RUNBOOKS.md                                                                                                |
+| Load test at the provisional workload (D-22)                               | Done (local), target met with several processes | Section 5.1 (Sprint 10). Hosted measurement waits for staging                                              |
+| Monitoring and alerting                                                    | Planned                                         | Section 3. Configured when the Render services exist                                                       |
+| Hosting region and accounts (D-28), plans (D-29)                           | **Waiting**                                     | Your decision                                                                                              |
+| Staging environment, staging UAT                                           | **Waiting**                                     | Needs D-28                                                                                                 |
+| ClamAV private service on Render                                           | **Waiting**                                     | Defined in `infra/render/render.draft.yaml`; memory to confirm on the chosen plan                          |
+| Data protection: processing terms, retention, privacy notice               | **Waiting**                                     | D-19 (AI), D-28 (residency); audit-log retention to decide                                                 |
+| Explicit deployment approval                                               | **Waiting**                                     | After everything above                                                                                     |
 
 ## 2. Release and rollback plan
 
@@ -134,11 +134,52 @@ These are local numbers with a database round trip of about 1.1 ms through Docke
 - Under load, one API process saturates its CPU at about 70 requests per second.
 - A single request spends about 55 ms waiting for 11–20 database queries (3–6 ms each over Docker's network) and about 20 ms of CPU, a third of it building queries.
 
-**Options**, not done in Sprint 9 because they need your choice:
+**Options** at the end of Sprint 9: more API processes or instances, fewer queries, a staging measurement. The first two were done in Sprint 10.
 
-- Run more API processes or instances on Render.
-- Reduce the queries behind My courses, the course page and the dashboard.
-- Repeat the test on staging, where database latency is expected to be lower. That is not yet measured.
+### 5.1 Sprint 10 re-measurement (S10.4)
+
+Run on 2026-12-05 with the same script, machine and setup, on freshly seeded E2E data (20 published courses). Each run withdraws its own load Learners at the end, so every run sees the same course sizes. The Sprint 9 build was re-run on the same data for a fair comparison.
+
+**What changed (no figure changed: 522 recorded responses identical before and after):**
+
+| Request                            |  SQL queries, Sprint 9 | Sprint 10 |
+| ---------------------------------- | ---------------------: | --------: |
+| Admin dashboard (21 courses)       |                    238 |        20 |
+| My courses, learner on 23 courses  |                    293 |        15 |
+| My courses, learner on 1 course    |                     16 |        16 |
+| Course page, My results, analytics | unchanged (20, 11, 10) | unchanged |
+
+- The course facts loader reads many courses at once, and sends id lists as one array parameter. Drizzle's `inArray` builds one parameter per id, which cost about 2 ms of CPU per query at 200 ids.
+- `WEB_CONCURRENCY` runs several API processes per instance (default 1).
+
+**Mean pause 3 s, one process** (about 58 requests per second):
+
+| Request          | Sprint 9 build p95 ms | Sprint 10 p95 ms |
+| ---------------- | --------------------: | ---------------: |
+| Admin dashboard  |                  1240 |              460 |
+| Course analytics |                   532 |              378 |
+| Course page      |                   978 |              528 |
+| Profile (`/me`)  |                   119 |               87 |
+| My courses       |                   928 |              406 |
+| My results       |                   554 |              354 |
+| Users list       |                   181 |              126 |
+| **All**          |               **751** |          **396** |
+
+**All Sprint 10 runs** (0 % errors in every run):
+
+| Processes | Mean pause | Requests/s | p50 ms | p95 ms | p99 ms | Slowest type, p95 ms |
+| --------: | ---------: | ---------: | -----: | -----: | -----: | -------------------- |
+|         1 |       10 s |       17.6 |    103 |    187 |    254 | Dashboard 221        |
+|         1 |        3 s |       59.7 |    107 |    396 |    637 | Course page 528      |
+|         1 |        1 s |       91.0 |   1157 |   2114 |   2511 | Course page 2464     |
+|         4 |        3 s |       60.7 |     63 |    173 |    220 | Dashboard 212        |
+|         4 |        1 s |      148.5 |    179 |    831 |   1299 | Course page 1108     |
+
+**Findings:**
+
+- One process: p95 under 500 ms for all requests together up to about 60 requests per second (Sprint 9: about 20–30). The course page is just over (528 ms) at that pace. One process now saturates at about 90 requests per second (Sprint 9: about 70).
+- Four processes: every request type under 500 ms at about 60 requests per second. At the stress pace (about 150 requests per second) p95 is 831 ms; the database, the load client and the four processes then share the same 8-CPU machine.
+- These are local numbers. How many processes a Render instance can run depends on its plan (D-29); measure on staging before choosing.
 
 ## 6. Backup, restore, migration and rollback rehearsal (S9.5)
 

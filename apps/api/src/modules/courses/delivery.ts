@@ -12,8 +12,8 @@ import {
 } from '../../db/schema/index.ts';
 import { AppError } from '../../lib/errors.ts';
 import type { Storage } from '../../lib/storage.ts';
-import { courseProgress } from '../attempts/service.ts';
-import { learnerProgress, learnerResults } from '../performance/service.ts';
+import { courseProgress, coursesProgress } from '../attempts/service.ts';
+import { learnerProgressMany, learnerResults } from '../performance/service.ts';
 import { certificatesOf, issueIfEligible } from '../certificates/service.ts';
 import { learnerInsight } from '../ai/service.ts';
 
@@ -166,21 +166,43 @@ const summaryColumns = {
 
 const OPEN_STATES = new Set(['AVAILABLE', 'IN_PROGRESS']);
 
-/** Progress, open assessments and certificate: the learner's dashboard figures for a course. */
-async function dashboardFigures(db: Db, learnerId: string, courseId: string, enrolmentId: string) {
-  const progress = await courseProgress(db, learnerId, courseId);
-  const done = await learnerProgress(db, courseId, enrolmentId);
-  return {
-    gates: progress,
-    done,
-    progress: done.course,
-    openAssessments: progress.assessments.filter((a) => OPEN_STATES.has(a.summary.state)).length,
-    certificate: (await certificatesOf(db, [enrolmentId])).get(enrolmentId) ?? null,
-  };
+/** Progress, open assessments and certificate: the learner's dashboard figures, by enrolment. */
+async function dashboardFigures(
+  db: Db,
+  learnerId: string,
+  enrolled: { courseId: string; enrolmentId: string }[],
+) {
+  const gates = await coursesProgress(
+    db,
+    learnerId,
+    enrolled.map((e) => e.courseId),
+  );
+  const done = await learnerProgressMany(db, enrolled);
+  const certificates = await certificatesOf(
+    db,
+    enrolled.map((e) => e.enrolmentId),
+  );
+  return new Map(
+    enrolled.map(({ courseId, enrolmentId }) => {
+      const progress = gates.get(courseId);
+      const own = done.get(courseId);
+      if (progress === undefined || own === undefined) throw NOT_FOUND;
+      return [
+        enrolmentId,
+        {
+          gates: progress,
+          done: own,
+          progress: own.course,
+          openAssessments: progress.assessments.filter((a) => OPEN_STATES.has(a.summary.state))
+            .length,
+          certificate: certificates.get(enrolmentId) ?? null,
+        },
+      ] as const;
+    }),
+  );
 }
 
 /** The learner dashboard (R-DSH-02): every current course with its figures. */
-// ponytail: a few queries per course; fine for a learner's handful of courses, batch them if that grows.
 export async function listLearnerCourses(
   database: Database,
   learnerId: string,
@@ -192,23 +214,22 @@ export async function listLearnerCourses(
     .innerJoin(enrolments, eq(enrolments.courseId, courses.id))
     .where(and(eq(enrolments.learnerId, learnerId), VISIBLE_COURSE, CURRENT_ENROLMENT))
     .orderBy(asc(courses.title), asc(courses.id));
-  return Promise.all(
-    rows.map(async ({ enrolmentId, ...row }) => {
-      const { progress, openAssessments, certificate } = await dashboardFigures(
-        db,
-        learnerId,
-        row.id,
-        enrolmentId,
-      );
-      return {
-        ...row,
-        enrolledAt: row.enrolledAt.toISOString(),
-        progress,
-        openAssessments,
-        certificate,
-      };
-    }),
+  const figures = await dashboardFigures(
+    db,
+    learnerId,
+    rows.map((r) => ({ courseId: r.id, enrolmentId: r.enrolmentId })),
   );
+  return rows.map(({ enrolmentId, ...row }) => {
+    const mine = figures.get(enrolmentId);
+    if (mine === undefined) throw NOT_FOUND;
+    return {
+      ...row,
+      enrolledAt: row.enrolledAt.toISOString(),
+      progress: mine.progress,
+      openAssessments: mine.openAssessments,
+      certificate: mine.certificate,
+    };
+  });
 }
 
 /** The learner's own pre/post and objective figures for one course (released results only). */
@@ -249,7 +270,10 @@ export async function getLearnerCourse(
     );
   if (row === undefined) throw NOT_FOUND;
   const { enrolmentId, ...course } = row;
-  const figures = await dashboardFigures(db, learnerId, courseId, enrolmentId);
+  const figures = (await dashboardFigures(db, learnerId, [{ courseId, enrolmentId }])).get(
+    enrolmentId,
+  );
+  if (figures === undefined) throw NOT_FOUND;
   const { gates: progress, done } = figures;
 
   const moduleRows = await db

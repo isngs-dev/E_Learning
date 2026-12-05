@@ -95,9 +95,26 @@ export async function courseProgress(
   learnerId: string,
   courseId: string,
 ): Promise<CourseProgress> {
-  const [enrolment] = await db
+  const progress = (await coursesProgress(db, learnerId, [courseId])).get(courseId);
+  if (progress === undefined) throw NOT_FOUND;
+  return progress;
+}
+
+/**
+ * The learner's progress through several courses, in a fixed number of queries. Courses
+ * without a current enrolment on a visible course (D-26) are missing from the result.
+ */
+export async function coursesProgress(
+  db: Db,
+  learnerId: string,
+  courseIds: string[],
+): Promise<Map<string, CourseProgress>> {
+  const byCourse = new Map<string, CourseProgress>();
+  if (courseIds.length === 0) return byCourse;
+  const enrolmentRows = await db
     .select({
       id: enrolments.id,
+      courseId: enrolments.courseId,
       status: enrolments.status,
       courseStatus: courses.status,
       courseTitle: courses.title,
@@ -106,21 +123,24 @@ export async function courseProgress(
     .innerJoin(courses, eq(courses.id, enrolments.courseId))
     .where(
       and(
-        eq(enrolments.courseId, courseId),
+        inArray(enrolments.courseId, courseIds),
         eq(enrolments.learnerId, learnerId),
         inArray(courses.status, ['PUBLISHED', 'DEACTIVATED']),
         inArray(enrolments.status, ['ACTIVE', 'COMPLETED']),
       ),
     );
-  if (enrolment === undefined) throw NOT_FOUND;
+  if (enrolmentRows.length === 0) return byCourse;
+  const visible = enrolmentRows.map((e) => e.courseId);
+  const enrolmentIds = enrolmentRows.map((e) => e.id);
 
   const moduleRows = await db
-    .select({ id: modules.id })
+    .select({ id: modules.id, courseId: modules.courseId })
     .from(modules)
-    .where(and(eq(modules.courseId, courseId), isNull(modules.archivedAt)));
+    .where(and(inArray(modules.courseId, visible), isNull(modules.archivedAt)));
   const published = await db
     .select({
       id: assessments.id,
+      courseId: assessments.courseId,
       stage: assessments.stage,
       moduleId: assessments.moduleId,
       title: assessments.title,
@@ -141,7 +161,7 @@ export async function courseProgress(
     // A course-level assessment has no module row, so its archived_at is null too.
     .where(
       and(
-        eq(assessments.courseId, courseId),
+        inArray(assessments.courseId, visible),
         isNull(assessments.archivedAt),
         isNull(modules.archivedAt),
       ),
@@ -151,13 +171,17 @@ export async function courseProgress(
   const attemptRows = await db
     .select()
     .from(attempts)
-    .where(eq(attempts.enrolmentId, enrolment.id))
+    .where(inArray(attempts.enrolmentId, enrolmentIds))
     .orderBy(asc(attempts.attemptNo));
   const grantRows = await db
-    .select({ assessmentId: attemptGrants.assessmentId, n: count() })
+    .select({
+      enrolmentId: attemptGrants.enrolmentId,
+      assessmentId: attemptGrants.assessmentId,
+      n: count(),
+    })
     .from(attemptGrants)
-    .where(eq(attemptGrants.enrolmentId, enrolment.id))
-    .groupBy(attemptGrants.assessmentId);
+    .where(inArray(attemptGrants.enrolmentId, enrolmentIds))
+    .groupBy(attemptGrants.enrolmentId, attemptGrants.assessmentId);
   const resultRows =
     attemptRows.length === 0
       ? []
@@ -171,63 +195,70 @@ export async function courseProgress(
             ),
           );
 
-  const gates = gating({
-    moduleIds: moduleRows.map((m) => m.id),
-    assessments: published,
-    submitted: new Set(
-      attemptRows.filter((a) => a.status !== 'IN_PROGRESS').map((a) => a.assessmentId),
-    ),
-  });
-  const open = enrolment.courseStatus === 'PUBLISHED' && enrolment.status === 'ACTIVE';
+  for (const enrolment of enrolmentRows) {
+    const ofCourse = published.filter((a) => a.courseId === enrolment.courseId);
+    const ownAttempts = attemptRows.filter((a) => a.enrolmentId === enrolment.id);
+    const gates = gating({
+      moduleIds: moduleRows.filter((m) => m.courseId === enrolment.courseId).map((m) => m.id),
+      assessments: ofCourse,
+      submitted: new Set(
+        ownAttempts.filter((a) => a.status !== 'IN_PROGRESS').map((a) => a.assessmentId),
+      ),
+    });
+    const open = enrolment.courseStatus === 'PUBLISHED' && enrolment.status === 'ACTIVE';
 
-  return {
-    course: { id: courseId, title: enrolment.courseTitle },
-    moduleLocks: gates.modules,
-    assessments: published.map((a) => {
-      const mine = attemptRows.filter((x) => x.assessmentId === a.id);
-      const allowed = allowedAttempts(grantRows.find((g) => g.assessmentId === a.id)?.n ?? 0);
-      const lockedReason = gates.assessments.get(a.id) ?? null;
-      const latest = mine.filter((x) => x.status !== 'IN_PROGRESS').at(-1);
-      const result = resultRows.find((r) => r.attemptId === latest?.id);
-      const state = !open
-        ? 'CLOSED'
-        : mine.some((x) => x.status === 'IN_PROGRESS')
-          ? 'IN_PROGRESS'
-          : lockedReason !== null
-            ? 'LOCKED'
-            : mine.length < allowed
-              ? 'AVAILABLE'
-              : 'DONE';
-      return {
-        id: a.id,
-        versionId: a.versionId,
-        timeLimitMinutes: a.policy.timeLimitMinutes,
-        moduleTitle: a.moduleTitle,
-        attempts: mine,
-        allowed,
-        summary: {
+    byCourse.set(enrolment.courseId, {
+      course: { id: enrolment.courseId, title: enrolment.courseTitle },
+      moduleLocks: gates.modules,
+      assessments: ofCourse.map((a) => {
+        const mine = ownAttempts.filter((x) => x.assessmentId === a.id);
+        const allowed = allowedAttempts(
+          grantRows.find((g) => g.enrolmentId === enrolment.id && g.assessmentId === a.id)?.n ?? 0,
+        );
+        const lockedReason = gates.assessments.get(a.id) ?? null;
+        const latest = mine.filter((x) => x.status !== 'IN_PROGRESS').at(-1);
+        const result = resultRows.find((r) => r.attemptId === latest?.id);
+        const state = !open
+          ? 'CLOSED'
+          : mine.some((x) => x.status === 'IN_PROGRESS')
+            ? 'IN_PROGRESS'
+            : lockedReason !== null
+              ? 'LOCKED'
+              : mine.length < allowed
+                ? 'AVAILABLE'
+                : 'DONE';
+        return {
           id: a.id,
-          stage: a.stage,
-          moduleId: a.moduleId,
-          title: a.title,
-          state,
-          lockedReason: state === 'LOCKED' ? lockedReason : null,
-          latest:
-            latest === undefined
-              ? null
-              : {
-                  id: latest.id,
-                  attemptNo: latest.attemptNo,
-                  status: latest.status,
-                  submittedAt: iso(latest.submittedAt),
-                  // Learners see a result only once it is released (D-04).
-                  result:
-                    result === undefined || result.releasedAt === null ? null : toResult(result),
-                },
-        },
-      };
-    }),
-  };
+          versionId: a.versionId,
+          timeLimitMinutes: a.policy.timeLimitMinutes,
+          moduleTitle: a.moduleTitle,
+          attempts: mine,
+          allowed,
+          summary: {
+            id: a.id,
+            stage: a.stage,
+            moduleId: a.moduleId,
+            title: a.title,
+            state,
+            lockedReason: state === 'LOCKED' ? lockedReason : null,
+            latest:
+              latest === undefined
+                ? null
+                : {
+                    id: latest.id,
+                    attemptNo: latest.attemptNo,
+                    status: latest.status,
+                    submittedAt: iso(latest.submittedAt),
+                    // Learners see a result only once it is released (D-04).
+                    result:
+                      result === undefined || result.releasedAt === null ? null : toResult(result),
+                  },
+          },
+        };
+      }),
+    });
+  }
+  return byCourse;
 }
 
 async function courseOf(db: Db, assessmentId: string) {

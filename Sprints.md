@@ -132,6 +132,19 @@ Use short, reviewable sprints. Suggested duration: 1–2 weeks each, adjusted to
 - Backup restore and rollback are demonstrated.
 - Stakeholder sign-off and production checklist complete.
 
+## Sprint 10 — Performance
+Added 2026-12-05 at the product owner's request, after Sprint 9 measured a load gap (D-22). Plan: `docs/sprints/SPRINT_10_PLAN.md`.
+
+**Goals**
+- Fewer database queries behind the Admin dashboard and the learner pages, with every figure unchanged.
+- Optional several API processes per instance.
+- Re-run the load test and report the measured result.
+
+**Exit criteria**
+- Responses identical before and after on the same data.
+- Load test re-run at the Sprint 9 paces and recorded.
+- All release-blocking tests pass.
+
 ## Sprint execution protocol
 For every sprint Claude Code must:
 1. Restate sprint goal, scope and dependencies.

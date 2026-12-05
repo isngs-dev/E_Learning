@@ -20,6 +20,7 @@ describe('loadConfig', () => {
       PORT: 3000,
       LOG_LEVEL: 'info',
       DATABASE_POOL_MAX: 10,
+      WEB_CONCURRENCY: 1,
       TRUST_PROXY: false,
     });
     expect(config.WEB_DIST_DIR).toBeUndefined();

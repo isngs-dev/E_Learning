@@ -9,6 +9,8 @@
 // in, then runs each virtual user in a loop of requests with a pause between them
 // (--think, mean seconds; default 1 s, a stress pattern: real users pause far longer).
 // Prints p50/p95/p99 and error rate per request type. Local numbers only: no capacity claim.
+// At the end its Learners are withdrawn and deactivated, so repeated runs stay comparable.
+// WEB_CONCURRENCY in the environment sets the number of API processes.
 import { spawn } from 'node:child_process';
 import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
@@ -204,6 +206,18 @@ await Promise.all(
 );
 const elapsed = (Date.now() - started) / 1000;
 stop();
+
+// Withdraw this run's Learners so the next run measures the same course sizes.
+const cleanup = new pg.Pool({ connectionString: env('TEST_DATABASE_URL'), max: 1 });
+await cleanup.query(
+  `update enrolments set status = 'WITHDRAWN'
+   where learner_id in (select id from users where email like $1)`,
+  [`load-${run}-%`],
+);
+await cleanup.query(`update users set status = 'DEACTIVATED' where email like $1`, [
+  `load-${run}-%`,
+]);
+await cleanup.end();
 
 // ---- report -------------------------------------------------------------------------
 const pct = (sorted, p) =>

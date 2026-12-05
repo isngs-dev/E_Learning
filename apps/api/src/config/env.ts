@@ -28,6 +28,11 @@ const BaseSchema = z.object({
 
 const ApiSchema = BaseSchema.extend({
   HOST: z.string().min(1).default('0.0.0.0'),
+  /**
+   * API processes per instance, sharing the port. Each has its own database pool, so
+   * WEB_CONCURRENCY × DATABASE_POOL_MAX must stay within the database's connection limit.
+   */
+  WEB_CONCURRENCY: z.coerce.number().int().min(1).max(32).default(1),
   /** Organisation line printed on certificates (D-24). Left off the PDF when unset. */
   CERTIFICATE_ISSUER_NAME: z.string().trim().min(1).max(120).optional(),
   PORT: z.coerce.number().int().min(1).max(65535).default(3000),
