@@ -1,0 +1,150 @@
+# Render Blueprint: STAGING (test data only). Steps: docs/ops/DEPLOYMENT.md, part A.
+# Region and plans: D-28, D-29. Production is created later, from its own file, with approval
+# (CLAUDE.md section 8); infra/render/render.draft.yaml is its starting point.
+#
+# Values marked "sync: false" are asked for once, when Render creates the Blueprint, and are
+# then managed in the dashboard (Render can't ask for them inside an environment group).
+# Secrets never go in this file.
+
+envVarGroups:
+  - name: elearning-staging
+    envVars:
+      - key: LOG_LEVEL
+        value: info
+      # SendGrid SMTP relay (D-17). Port 587 uses STARTTLS.
+      - key: SMTP_HOST
+        value: smtp.sendgrid.net
+      - key: SMTP_PORT
+        value: '587'
+      - key: SMTP_SECURE
+        value: 'false'
+      - key: SMTP_USER
+        value: apikey
+      # DigitalOcean Spaces in Frankfurt (D-27, D-28)
+      - key: STORAGE_ENDPOINT
+        value: https://fra1.digitaloceanspaces.com
+      - key: STORAGE_REGION
+        value: us-east-1 # the value Spaces expects for request signing
+      - key: AI_ENABLED
+        value: 'false' # true only after D-19; then add ANTHROPIC_API_KEY to the worker
+      - key: AI_MODEL
+        value: claude-haiku-5-5
+      - key: AI_MONTHLY_BUDGET_USD
+        value: '50'
+
+services:
+  - type: web
+    name: elearning-web-staging
+    runtime: docker
+    dockerfilePath: ./infra/docker/Dockerfile
+    dockerContext: .
+    region: frankfurt
+    plan: 1c-2g
+    numInstances: 1
+    healthCheckPath: /health/ready
+    preDeployCommand: node apps/api/dist/db/migrate.js
+    autoDeployTrigger: 'off'
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: TRUST_PROXY
+        value: 'true'
+      - key: WEB_CONCURRENCY
+        value: '1'
+      - key: ADMIN_MFA_REQUIRED
+        value: 'false'
+      - key: AUTH_SECRET
+        generateValue: true
+      # Default database user until the runtime role exists (DEPLOYMENT.md A4).
+      - key: DATABASE_URL
+        fromDatabase:
+          name: elearning-db-staging
+          property: connectionString
+      - key: DATABASE_MIGRATOR_URL
+        fromDatabase:
+          name: elearning-db-staging
+          property: connectionString
+      - key: PUBLIC_ORIGIN # e.g. https://elearning-web-staging.onrender.com
+        sync: false
+      - key: STORAGE_BUCKET
+        sync: false
+      - key: STORAGE_ACCESS_KEY_ID
+        sync: false
+      - key: STORAGE_SECRET_ACCESS_KEY
+        sync: false
+      - fromGroup: elearning-staging
+
+  - type: worker
+    name: elearning-worker-staging
+    runtime: docker
+    dockerfilePath: ./infra/docker/Dockerfile
+    dockerContext: .
+    dockerCommand: node apps/api/dist/worker.js
+    region: frankfurt
+    plan: 0.5c-512mb
+    autoDeployTrigger: 'off'
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: elearning-db-staging
+          property: connectionString
+      # D-37: every upload is scanned before it becomes available. Startup refuses off.
+      - key: MALWARE_SCAN
+        value: clamav
+      - key: CLAMAV_HOST
+        fromService:
+          type: pserv
+          name: elearning-clamav-staging
+          property: host
+      - key: CLAMAV_PORT
+        value: '3310'
+      - key: PUBLIC_ORIGIN # same value as on the web service
+        sync: false
+      - key: EMAIL_FROM # e.g. E-Learning <verified-sender@yourdomain.com>
+        sync: false
+      - key: SMTP_PASSWORD # SendGrid API key, Mail Send only
+        sync: false
+      - key: STORAGE_BUCKET
+        sync: false
+      - key: STORAGE_ACCESS_KEY_ID
+        sync: false
+      - key: STORAGE_SECRET_ACCESS_KEY
+        sync: false
+      - fromGroup: elearning-staging
+
+  # ClamAV, reachable only on Render's private network (D-37). The disk keeps the signature
+  # database, so restarts don't download it again.
+  - type: pserv
+    name: elearning-clamav-staging
+    runtime: image
+    image:
+      url: docker.io/clamav/clamav:1.5
+    region: frankfurt
+    plan: 1c-2g # clamd needs about 2 GB with signatures loaded
+    disk:
+      name: clamav-db
+      mountPath: /var/lib/clamav
+      sizeGB: 2
+    envVars:
+      - key: CLAMD_CONF_StreamMaxLength
+        value: 2047M
+      - key: CLAMD_CONF_MaxFileSize
+        value: 2047M
+      - key: CLAMD_CONF_MaxScanSize
+        value: 2047M
+      - key: CLAMD_CONF_AlertExceedsMax
+        value: 'yes'
+      # Halves peak memory during the daily signature reload (scans wait meanwhile).
+      - key: CLAMD_CONF_ConcurrentDatabaseReload
+        value: 'no'
+
+databases:
+  - name: elearning-db-staging
+    databaseName: elearning
+    postgresMajorVersion: '18'
+    region: frankfurt
+    plan: 1c-2g
+    diskSizeGB: 15 # the plan's default is 100 GB; it can grow later, not shrink
+    ipAllowList: [] # no access from outside Render's private network

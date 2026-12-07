@@ -138,6 +138,12 @@ Requested by you. Development data only; **not committed**.
 - Learners: Maya Fernandes, the first seeded learner, had self-enrolled in `SEC-110` and `DATA-150` during testing. You asked for her to be deleted. A hard delete would also remove her audit-log rows. The tool's permission check blocked it at first; when you confirmed it, the database refused, because the runtime role cannot delete from `audit_events` (append-only by design). She stays **deactivated** (cannot sign in, history kept). New learner Daniel Mensah (active, no enrolments); his password is in `.env.demo`, which no longer has Maya's lines.
 - Documented in `docs/DEMO_GUIDE.md` Part 2.
 
+## After Sprint 11: staging Blueprint (2026-12-07)
+
+- `render.yaml` at the repo root defines **staging** (test data only): web, worker, ClamAV and Postgres 18 in Frankfurt with the D-29 plans. Per-environment values and secrets are `sync: false`, so Render asks for them when the Blueprint is created; none are in the file. Production gets its own file later, with approval.
+- `docs/ops/DEPLOYMENT.md` part A rewritten to match. The earlier steps said Render would ask for secrets kept in the environment group, which Render does not support.
+- Not validated by Render before pushing (no Render CLI here). The first Blueprint review in the dashboard is the check.
+
 ## After Sprint 11: hosting region and plans decided (2026-12-07)
 
 - **D-28 approved:** Render Frankfurt for every service and the database; Spaces `fra1`. Users are in Nigeria. Neither provider has an African region, and Frankfurt is Render's only European one.
