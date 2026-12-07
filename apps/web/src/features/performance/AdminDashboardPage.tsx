@@ -1,11 +1,26 @@
+import {
+  BooksIcon,
+  CertificateIcon,
+  ClipboardTextIcon,
+  ExamIcon,
+  UsersIcon,
+} from '@phosphor-icons/react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router';
 import { Banner } from '../../design-system/components/Banner.tsx';
 import { Button } from '../../design-system/components/Button.tsx';
+import {
+  ChangeChart,
+  ChartGrid,
+  ComparisonChart,
+  PercentChart,
+  RatioChart,
+  SegmentBar,
+  toNumber,
+} from '../../design-system/components/Charts.tsx';
 import list from '../../design-system/components/ListPage.module.css';
 import { PageHeader } from '../../design-system/components/PageHeader.tsx';
 import { StatusLabel } from '../../design-system/components/StatusLabel.tsx';
-import editor from '../courses/CourseEditor.module.css';
 import { adminDashboardQuery } from './api.ts';
 import { orDash, pointsText } from './labels.ts';
 import styles from './Performance.module.css';
@@ -55,37 +70,100 @@ export function AdminDashboardPage() {
       />
 
       <section aria-labelledby="totals-heading" className={styles.section}>
-        <h2 id="totals-heading" className={editor.sectionTitle}>
+        <h2 id="totals-heading" className={styles.sectionTitle}>
           Totals
         </h2>
         <dl className={styles.figures}>
           <div>
-            <dt>Learners</dt>
-            <dd>{d.learners.active}</dd>
+            <dt>
+              <span className={styles.tileIcon}>
+                <UsersIcon aria-hidden="true" size={18} />
+              </span>
+              Learners
+            </dt>
+            <dd className={styles.figure}>{d.learners.active}</dd>
             <dd className={styles.note}>
               {n(d.learners.invited)} invited · {n(d.learners.deactivated)} deactivated
             </dd>
-          </div>
-          <div>
-            <dt>Courses</dt>
-            <dd>{d.courses.published}</dd>
-            <dd className={styles.note}>
-              published · {n(d.courses.draft)} draft · {n(d.courses.deactivated)} deactivated
+            <dd>
+              <SegmentBar
+                label="Learners by status"
+                segments={[
+                  { label: 'Active', value: d.learners.active, pattern: 'solid' },
+                  { label: 'Invited', value: d.learners.invited, pattern: 'dots' },
+                  { label: 'Deactivated', value: d.learners.deactivated, pattern: 'muted' },
+                ]}
+              />
             </dd>
           </div>
           <div>
-            <dt>Enrolments</dt>
-            <dd>{d.enrolments.current}</dd>
+            <dt>
+              <span className={styles.tileIcon}>
+                <BooksIcon aria-hidden="true" size={18} />
+              </span>
+              Courses
+            </dt>
+            <dd className={styles.figure}>{d.courses.published}</dd>
+            <dd className={styles.note}>
+              published · {n(d.courses.draft)} draft · {n(d.courses.deactivated)} deactivated
+            </dd>
+            <dd>
+              <SegmentBar
+                label="Courses by status"
+                segments={[
+                  { label: 'Published', value: d.courses.published, pattern: 'solid' },
+                  { label: 'Draft', value: d.courses.draft, pattern: 'dots' },
+                  { label: 'Deactivated', value: d.courses.deactivated, pattern: 'muted' },
+                ]}
+              />
+            </dd>
+          </div>
+          <div>
+            <dt>
+              <span className={styles.tileIcon}>
+                <ClipboardTextIcon aria-hidden="true" size={18} />
+              </span>
+              Enrolments
+            </dt>
+            <dd className={styles.figure}>{d.enrolments.current}</dd>
             <dd className={styles.note}>current · {n(d.enrolments.withdrawn)} withdrawn</dd>
+            <dd>
+              <SegmentBar
+                label="Enrolments by status"
+                segments={[
+                  { label: 'Current', value: d.enrolments.current, pattern: 'solid' },
+                  { label: 'Withdrawn', value: d.enrolments.withdrawn, pattern: 'muted' },
+                ]}
+              />
+            </dd>
           </div>
           <div>
-            <dt>Certificates</dt>
-            <dd>{d.certificates.issued}</dd>
+            <dt>
+              <span className={styles.tileIcon}>
+                <CertificateIcon aria-hidden="true" size={18} />
+              </span>
+              Certificates
+            </dt>
+            <dd className={styles.figure}>{d.certificates.issued}</dd>
             <dd className={styles.note}>valid · {n(d.certificates.revoked)} revoked</dd>
+            <dd>
+              <SegmentBar
+                label="Certificates by status"
+                segments={[
+                  { label: 'Valid', value: d.certificates.issued, pattern: 'solid' },
+                  { label: 'Revoked', value: d.certificates.revoked, pattern: 'muted' },
+                ]}
+              />
+            </dd>
           </div>
           <div>
-            <dt>Waiting for grading</dt>
-            <dd>{d.awaitingGrading}</dd>
+            <dt>
+              <span className={styles.tileIcon}>
+                <ExamIcon aria-hidden="true" size={18} />
+              </span>
+              Waiting for grading
+            </dt>
+            <dd className={styles.figure}>{d.awaitingGrading}</dd>
             <dd className={styles.note}>
               <Link to="/admin/grading">Open grading</Link>
             </dd>
@@ -93,8 +171,70 @@ export function AdminDashboardPage() {
         </dl>
       </section>
 
+      {d.rows.length > 0 && (
+        <section aria-labelledby="charts-heading" className={styles.section}>
+          <h2 id="charts-heading" className={styles.sectionTitle}>
+            Course results at a glance
+          </h2>
+          <ChartGrid>
+            <ComparisonChart
+              title="Course pre- and post-assessment"
+              note="Average score of each course before and after. The Courses table below has the figures."
+              rows={d.rows.map((r) => ({
+                key: r.course.id,
+                label: r.course.title,
+                pre: toNumber(r.averagePre),
+                post: toNumber(r.averagePost),
+              }))}
+            />
+            <ChangeChart
+              title="Learning gain"
+              note="Average change from pre to post, in percentage points."
+              rows={d.rows.map((r) => ({
+                key: r.course.id,
+                label: r.course.title,
+                change: toNumber(r.averageChange),
+              }))}
+            />
+            <RatioChart
+              title="Passed the course post-assessment"
+              note="Learners with a post-assessment result who passed it."
+              unit="passed"
+              rows={d.rows.map((r) => ({
+                key: r.course.id,
+                label: r.course.title,
+                value: r.postPassed,
+                total: r.postResults,
+                emptyText: 'No results yet',
+              }))}
+            />
+            <PercentChart
+              title="Average progress"
+              note="Required materials completed and assessments submitted, across enrolled learners."
+              rows={d.rows.map((r) => ({
+                key: r.course.id,
+                label: r.course.title,
+                value: toNumber(r.averageProgress),
+              }))}
+            />
+            <RatioChart
+              title="Certificates"
+              note="Enrolled learners holding a valid certificate."
+              unit="learners"
+              rows={d.rows.map((r) => ({
+                key: r.course.id,
+                label: r.course.title,
+                value: r.certificates,
+                total: r.learners,
+                emptyText: 'No learners yet',
+              }))}
+            />
+          </ChartGrid>
+        </section>
+      )}
+
       <section aria-labelledby="courses-heading" className={styles.section}>
-        <h2 id="courses-heading" className={editor.sectionTitle}>
+        <h2 id="courses-heading" className={styles.sectionTitle}>
           Courses
         </h2>
         {d.rows.length === 0 ? (

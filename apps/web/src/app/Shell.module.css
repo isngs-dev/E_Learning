@@ -9,11 +9,12 @@
   position: absolute;
   left: var(--space-4);
   top: -10rem;
-  z-index: 10;
+  z-index: 60;
   padding: var(--space-2) var(--space-4);
   background: var(--color-surface);
   color: var(--color-brand);
   border-radius: var(--radius-control);
+  box-shadow: var(--shadow-md);
 }
 
 .skipLink:focus {
@@ -21,29 +22,50 @@
 }
 
 .topBar {
+  z-index: 30;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-3);
-  min-height: 3.5rem;
+  min-height: 4rem;
   padding: var(--space-2) var(--space-4);
   background: var(--color-surface);
   border-bottom: var(--border-width) solid var(--color-border);
 }
 
 .wordmark {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
   flex: 1 1 0;
   min-width: 0;
   color: var(--color-text-primary);
-  font-family: var(--font-serif);
-  font-size: var(--text-label);
-  font-weight: var(--weight-medium);
-  line-height: var(--leading-tight);
   text-decoration: none;
 }
 
 .wordmark:hover {
   color: var(--color-text-primary);
+}
+
+.mark {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 2.25rem;
+  height: 2.25rem;
+  background: var(--color-ink);
+  border-radius: var(--radius-control);
+  color: var(--color-ink-accent);
+  font-size: var(--text-label);
+  font-weight: var(--weight-bold);
+  letter-spacing: 0.02em;
+}
+
+.wordmarkText {
+  min-width: 0;
+  font-size: var(--text-label);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-tight);
 }
 
 .account {
@@ -53,17 +75,31 @@
   margin-left: auto;
 }
 
+.avatar {
+  display: none;
+  place-items: center;
+  flex: none;
+  width: 2.25rem;
+  height: 2.25rem;
+  background: var(--color-brand-subtle);
+  border-radius: var(--radius-pill);
+  color: var(--color-brand-hover);
+  font-size: var(--text-label);
+  font-weight: var(--weight-semibold);
+}
+
 .userName {
   display: none;
   color: var(--color-text-secondary);
   font-size: var(--text-label);
+  font-weight: var(--weight-medium);
 }
 
 .signOutError {
   position: absolute;
-  top: 4rem;
+  top: 4.5rem;
   right: var(--space-4);
-  z-index: 20;
+  z-index: 40;
   max-width: 22rem;
 }
 
@@ -78,17 +114,37 @@
   border-radius: var(--radius-control);
   color: var(--color-text-primary);
   cursor: pointer;
+  transition: background-color var(--duration-fast) var(--easing-standard);
+}
+
+.menuButton:hover {
+  background: var(--color-surface-subtle);
 }
 
 .navList {
   display: grid;
-  gap: var(--space-1);
+  gap: 2px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
+.navGroup {
+  display: block;
+  padding: var(--space-4) var(--space-3) var(--space-2);
+  color: var(--color-on-ink-muted);
+  font-size: var(--text-caption);
+  font-weight: var(--weight-semibold);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.navList > li:first-child .navGroup {
+  padding-top: 0;
+}
+
 .navLink {
+  position: relative;
   display: flex;
   align-items: center;
   gap: var(--space-3);
@@ -96,59 +152,153 @@
   padding: 0 var(--space-3);
   border-radius: var(--radius-control);
   color: var(--color-text-secondary);
+  font-size: var(--text-label);
   font-weight: var(--weight-medium);
   text-decoration: none;
   white-space: nowrap;
+  transition:
+    background-color var(--duration-fast) var(--easing-standard),
+    color var(--duration-fast) var(--easing-standard);
+}
+
+.navIcon {
+  flex: none;
+  transition: transform var(--duration-medium) var(--easing-emphasised);
 }
 
 .navLink:hover {
   background: var(--color-surface-subtle);
   color: var(--color-text-primary);
+  text-decoration: none;
+}
+
+.navLink:hover .navIcon {
+  transform: translateX(2px);
 }
 
 .navLink[aria-current='page'] {
   background: var(--color-brand-subtle);
   color: var(--color-text-primary);
-  box-shadow: inset 3px 0 0 var(--color-brand);
 }
 
 .count {
   min-width: 1.5rem;
+  margin-left: auto;
   padding: 0 var(--space-2);
-  border-radius: var(--radius-control);
+  border-radius: var(--radius-pill);
   background: var(--color-brand);
   color: var(--color-on-brand);
-  font-size: var(--text-label);
+  font-size: var(--text-caption);
   font-weight: var(--weight-semibold);
   line-height: 1.5rem;
   text-align: center;
+  animation: el-pop var(--duration-medium) var(--easing-emphasised) both;
 }
 
-/* Sidebar navigation (Admin) */
+/* Sidebar navigation (Admin): dark ink column */
 .sidebar {
   display: none;
-  padding: var(--space-3) var(--space-4);
-  background: var(--color-surface);
-  border-bottom: var(--border-width) solid var(--color-border);
+  padding: var(--space-4);
+  background: var(--color-ink);
+  border-bottom: var(--border-width) solid var(--color-ink-raised);
 }
 
 .sidebar.open {
   display: block;
+  animation: el-fade var(--duration-medium) var(--easing-standard);
+}
+
+.sidebar .navLink {
+  color: var(--color-on-ink-muted);
+}
+
+.sidebar .navLink:hover {
+  background: var(--color-ink-raised);
+  color: var(--color-on-ink);
+}
+
+.sidebar .navLink[aria-current='page'] {
+  background: var(--color-ink-raised);
+  color: var(--color-on-ink);
+}
+
+.sidebar .navLink[aria-current='page']::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0.625rem;
+  bottom: 0.625rem;
+  width: 3px;
+  border-radius: var(--radius-pill);
+  background: var(--color-ink-accent);
+}
+
+.sidebar .navLink[aria-current='page'] .navIcon {
+  color: var(--color-ink-accent);
+}
+
+.sidebar .navLink:focus-visible {
+  box-shadow:
+    0 0 0 2px var(--color-ink),
+    0 0 0 4px var(--color-ink-accent);
+}
+
+.sidebar .count {
+  background: var(--color-ink-accent);
+  color: var(--color-ink);
 }
 
 /* Top navigation (Learner): its own row on narrow screens */
 .topNav {
   order: 1;
   flex-basis: 100%;
+  margin: 0 calc(var(--space-4) * -1) calc(var(--space-2) * -1);
+  padding: 0 var(--space-2);
+  border-top: var(--border-width) solid var(--color-border);
 }
 
 .topNav .navList {
   display: flex;
   flex-wrap: wrap;
+  gap: 0;
+}
+
+.topNav .navLink {
+  min-height: 3rem;
+  border-radius: 0;
+}
+
+.topNav .navLink:hover {
+  background: transparent;
+}
+
+/* The active page is marked by an underline and weight, not colour alone. */
+.topNav .navLink::after {
+  content: '';
+  position: absolute;
+  left: var(--space-3);
+  right: var(--space-3);
+  bottom: 0;
+  height: 3px;
+  border-radius: 3px 3px 0 0;
+  background: var(--color-brand);
+  transform: scaleX(0);
+  transition: transform var(--duration-medium) var(--easing-emphasised);
+}
+
+.topNav .navLink:hover::after {
+  transform: scaleX(0.5);
+  background: var(--color-border-strong);
 }
 
 .topNav .navLink[aria-current='page'] {
-  box-shadow: inset 0 -3px 0 var(--color-brand);
+  background: transparent;
+  font-weight: var(--weight-semibold);
+}
+
+.topNav .navLink[aria-current='page']::after {
+  transform: scaleX(1);
+  background: var(--color-brand);
 }
 
 .main {
@@ -167,23 +317,72 @@
   padding: 0 var(--space-4);
 }
 
+/* Page entrance: the page fades up, then its first sections follow in turn. */
+.content > * {
+  animation: el-rise var(--duration-slow) var(--easing-emphasised) both;
+}
+
+.content > * > * {
+  animation: el-rise var(--duration-slow) var(--easing-emphasised) both;
+}
+
+.content > * > :nth-child(2) {
+  animation-delay: 40ms;
+}
+
+.content > * > :nth-child(3) {
+  animation-delay: 80ms;
+}
+
+.content > * > :nth-child(4) {
+  animation-delay: 120ms;
+}
+
+.content > * > :nth-child(n + 5) {
+  animation-delay: 160ms;
+}
+
 @media (min-width: 48rem) {
+  /* Sticky from tablet up; on phones it would take too much of the screen. */
   .topBar {
+    position: sticky;
+    top: 0;
     padding: var(--space-2) var(--space-8);
   }
 
   .wordmark {
     flex: 0 1 auto;
-    font-size: var(--text-body);
+  }
+
+  .wordmarkText {
+    max-width: 10rem;
+  }
+
+  .topNav .navLink {
+    padding: 0 var(--space-2);
   }
 
   .topNav {
     order: 0;
     flex-basis: auto;
+    align-self: stretch;
+    margin: calc(var(--space-2) * -1) 0;
+    padding: 0;
+    border-top: 0;
   }
 
-  .userName {
-    display: inline;
+  .topNav .navList {
+    height: 100%;
+    flex-wrap: nowrap;
+  }
+
+  .topNav .navLink {
+    height: 100%;
+    min-height: 4rem;
+  }
+
+  .avatar {
+    display: grid;
   }
 
   .content {
@@ -195,22 +394,63 @@
   }
 }
 
+/* Tablet: the learner tabs need the room, so the wordmark shows its mark only (the name
+   stays available to screen readers) and the avatar stands in for the user's name. */
+@media (min-width: 48rem) and (max-width: 63.99rem) {
+  .wordmarkText {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+  }
+
+  .userName,
+  .topNav .navIcon {
+    display: none;
+  }
+}
+
 @media (min-width: 64rem) {
   .sidebar {
     display: block;
     grid-row: 2 / 4;
+    position: sticky;
+    top: 4rem;
+    height: calc(100vh - 4rem);
+    overflow-y: auto;
     padding: var(--space-6) var(--space-4);
-    border-right: var(--border-width) solid var(--color-border);
     border-bottom: 0;
   }
 
   .shell.layoutSidebar {
-    grid-template-columns: 15rem minmax(0, 1fr);
+    grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
     grid-template-rows: auto 1fr;
   }
 
   .shell.layoutSidebar .topBar {
     grid-column: 1 / -1;
+    padding-left: 0;
+  }
+
+  /* The wordmark sits on the ink column, so the sidebar reads as one block. */
+  .shell.layoutSidebar .wordmark {
+    flex: 0 0 var(--sidebar-width);
+    align-self: stretch;
+    margin: calc(var(--space-2) * -1) 0;
+    padding: 0 var(--space-4) 0 var(--space-6);
+    background: var(--color-ink);
+    color: var(--color-on-ink);
+  }
+
+  .shell.layoutSidebar .wordmark .mark {
+    background: var(--color-ink-raised);
+  }
+
+  .shell.layoutSidebar .wordmark:focus-visible {
+    border-radius: 0;
+    box-shadow: inset 0 0 0 3px var(--color-ink-accent);
   }
 
   .shell.layoutSidebar .main {
@@ -220,5 +460,20 @@
 
   .menuButton {
     display: none;
+  }
+}
+
+/* The user's name joins the avatar once the tabs leave room for it. */
+@media (min-width: 80rem) {
+  .userName {
+    display: inline;
+  }
+
+  .topNav .navLink {
+    padding: 0 var(--space-3);
+  }
+
+  .wordmarkText {
+    max-width: 17rem;
   }
 }

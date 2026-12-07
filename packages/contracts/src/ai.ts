@@ -13,6 +13,8 @@ export const AiInsightSchema = z.object({
   strengths: points,
   weaknesses: points,
   recommendations: points,
+  /** Courses to take next, by code, chosen only from the catalogue the model was given. */
+  nextCourses: z.array(z.object({ code: z.string().min(1).max(40), reason: point })).max(3),
 });
 
 export const AiAnalysisStatusSchema = z.enum([
@@ -43,6 +45,8 @@ export const AiAnalysisSchema = z.object({
   model: z.string().nullable(),
   /** Estimated cost in US dollars, e.g. "0.0012". */
   costUsd: z.string(),
+  /** Generated when the learner finished the course and shown to them without review (D-05 revised). */
+  automatic: z.boolean(),
   insight: AiInsightSchema.nullable(),
 });
 
@@ -55,8 +59,21 @@ export const AiAnalysesResponseSchema = z.object({
   items: z.array(AiAnalysisSchema),
 });
 
-/** An approved analysis as the learner sees it. */
-export const LearnerInsightSchema = AiInsightSchema.extend({ approvedAt: timestamp });
+/** A course the AI suggests next: published, and one the learner is not enrolled in. */
+export const NextCourseSchema = z.object({
+  courseId: z.uuid(),
+  code: z.string(),
+  title: z.string(),
+  summary: z.string(),
+  reason: z.string(),
+});
+
+/** An approved (or automatic course-completion) analysis as the learner sees it. */
+export const LearnerInsightSchema = AiInsightSchema.extend({
+  approvedAt: timestamp,
+  automatic: z.boolean(),
+  nextCourses: z.array(NextCourseSchema),
+});
 
 export type AiInsight = z.infer<typeof AiInsightSchema>;
 export type AiAnalysisStatus = z.infer<typeof AiAnalysisStatusSchema>;
@@ -64,3 +81,4 @@ export type AiFailure = z.infer<typeof AiFailureSchema>;
 export type AiAnalysis = z.infer<typeof AiAnalysisSchema>;
 export type AiAnalysesResponse = z.infer<typeof AiAnalysesResponseSchema>;
 export type LearnerInsight = z.infer<typeof LearnerInsightSchema>;
+export type NextCourse = z.infer<typeof NextCourseSchema>;

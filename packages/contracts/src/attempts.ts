@@ -152,7 +152,8 @@ export const AdminAttemptSchema = z.object({
       answer: AnswerSchema.nullable(),
       grade: z
         .object({
-          method: z.enum(['AUTO', 'MANUAL']),
+          /** AI: marked by the AI against the rubric and final (D-49). */
+          method: z.enum(['AUTO', 'MANUAL', 'AI']),
           awardedMarks: z.number().int(),
           comment: z.string(),
           gradedAt: timestamp,

@@ -415,7 +415,7 @@ function LatestAttempt({ latest, focus }: { latest: LearnerAttemptSummary; focus
         <p className={styles.muted}>
           {submitted}
           {latest.status === 'PENDING_REVIEW'
-            ? 'Some answers are graded by an Admin. Your result appears here when grading is finished.'
+            ? 'Your written answers are being marked. Your result usually appears here within a few minutes.'
             : 'Your result appears here when an Admin releases it.'}
         </p>
       )}

@@ -27,7 +27,7 @@ import styles from './Assessments.module.css';
 
 const TYPE_OPTIONS = QuestionTypeSchema.options.map((t) => ({
   id: t,
-  label: `${QUESTION_TYPES[t].label}${QUESTION_TYPES[t].grading === 'MANUAL' ? ' (graded by an Admin)' : ''}`,
+  label: `${QUESTION_TYPES[t].label}${QUESTION_TYPES[t].grading === 'MANUAL' ? ' (marked by AI)' : ''}`,
 }));
 
 const newOption = (): ChoiceOption => ({ id: crypto.randomUUID(), text: '', isCorrect: false });

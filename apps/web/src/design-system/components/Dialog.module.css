@@ -5,7 +5,15 @@
   display: grid;
   place-items: center;
   padding: var(--space-4);
-  background: rgb(27 26 23 / 45%);
+  background: rgb(15 36 32 / 50%);
+}
+
+.overlay[data-entering] {
+  animation: el-fade var(--duration-medium) var(--easing-standard);
+}
+
+.modal[data-entering] {
+  animation: el-pop var(--duration-medium) var(--easing-emphasised);
 }
 
 .modal {
@@ -15,7 +23,7 @@
   overflow: auto;
   background: var(--color-surface);
   border-radius: var(--radius-panel);
-  box-shadow: 0 12px 40px rgb(27 26 23 / 25%);
+  box-shadow: var(--shadow-lg);
 }
 
 .dialog {
@@ -27,9 +35,8 @@
 
 .title {
   margin: 0;
-  font-family: var(--font-serif);
   font-size: var(--text-section);
-  font-weight: var(--weight-medium);
+  font-weight: var(--weight-bold);
   line-height: var(--leading-tight);
 }
 

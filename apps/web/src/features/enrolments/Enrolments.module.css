@@ -99,7 +99,7 @@
 .sectionTitle {
   margin: 0;
   font-size: var(--text-section);
-  font-weight: var(--weight-semibold);
+  font-weight: var(--weight-bold);
 }
 
 .back {

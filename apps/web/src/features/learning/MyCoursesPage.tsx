@@ -4,7 +4,9 @@ import { Link } from 'react-router';
 import { Banner } from '../../design-system/components/Banner.tsx';
 import { Button } from '../../design-system/components/Button.tsx';
 import { PageHeader } from '../../design-system/components/PageHeader.tsx';
+import { ProgressBar } from '../../design-system/components/Charts.tsx';
 import { StatusLabel } from '../../design-system/components/StatusLabel.tsx';
+import { CourseCover } from './CourseCover.tsx';
 import { myCertificatePdfUrl, myCoursesQuery } from './api.ts';
 import styles from './Learning.module.css';
 
@@ -56,58 +58,61 @@ export function MyCoursesPage() {
       )}
 
       {courses.data !== undefined && courses.data.items.length > 0 && (
-        <ul className={styles.courseList}>
+        <ul className={styles.courseGrid}>
           {courses.data.items.map((course) => (
             <li key={course.id} className={styles.courseCard}>
-              <h2 className={styles.courseTitle}>
-                <Link to={course.id}>{course.title}</Link>
-              </h2>
-              <p className={styles.code}>
-                {course.code} · Assigned {dateFormat.format(new Date(course.enrolledAt))}
-              </p>
-              {course.summary !== '' && <p className={styles.muted}>{course.summary}</p>}
-              {course.progress.percent !== null && (
-                <div className={styles.cardProgress}>
-                  <span className={styles.meta} id={`progress-${course.id}`}>
-                    Progress {course.progress.percent}% · {course.progress.done} of{' '}
-                    {course.progress.total} done
-                  </span>
-                  <progress
-                    className={styles.progressBar}
-                    value={course.progress.percent}
-                    max={100}
-                    aria-labelledby={`progress-${course.id}`}
-                  />
+              <CourseCover code={course.code} />
+              <div className={styles.cardBody}>
+                <h2 className={styles.courseTitle}>
+                  <Link to={course.id} className={styles.cardLink}>
+                    {course.title}
+                  </Link>
+                </h2>
+                <p className={styles.code}>
+                  {course.code} · Assigned {dateFormat.format(new Date(course.enrolledAt))}
+                </p>
+                {course.summary !== '' && <p className={styles.cardSummary}>{course.summary}</p>}
+                {course.progress.percent !== null && (
+                  <div className={styles.cardProgress}>
+                    <span className={styles.meta} id={`progress-${course.id}`}>
+                      Progress {course.progress.percent}% · {course.progress.done} of{' '}
+                      {course.progress.total} done
+                    </span>
+                    <ProgressBar
+                      value={course.progress.percent}
+                      labelledBy={`progress-${course.id}`}
+                    />
+                  </div>
+                )}
+                <p className={styles.meta}>
+                  {course.openAssessments === 0
+                    ? 'No assessments to take right now'
+                    : course.openAssessments === 1
+                      ? '1 assessment to take'
+                      : `${String(course.openAssessments)} assessments to take`}
+                </p>
+                <div className={styles.cardStatus}>
+                  {course.status === 'DEACTIVATED' && (
+                    <StatusLabel tone="neutral">Read-only</StatusLabel>
+                  )}
+                  {course.certificate?.status === 'ISSUED' && (
+                    <>
+                      <StatusLabel tone="success">Certificate issued</StatusLabel>
+                      <a
+                        className={styles.action}
+                        href={myCertificatePdfUrl(course.certificate.id)}
+                        download
+                      >
+                        <DownloadSimpleIcon aria-hidden="true" size={16} weight="bold" />
+                        Download certificate
+                        <span className="visually-hidden"> for {course.title}</span>
+                      </a>
+                    </>
+                  )}
+                  {course.certificate?.status === 'REVOKED' && (
+                    <StatusLabel tone="neutral">Certificate revoked</StatusLabel>
+                  )}
                 </div>
-              )}
-              <p className={styles.meta}>
-                {course.openAssessments === 0
-                  ? 'No assessments to take right now'
-                  : course.openAssessments === 1
-                    ? '1 assessment to take'
-                    : `${String(course.openAssessments)} assessments to take`}
-              </p>
-              <div className={styles.cardStatus}>
-                {course.status === 'DEACTIVATED' && (
-                  <StatusLabel tone="neutral">Read-only</StatusLabel>
-                )}
-                {course.certificate?.status === 'ISSUED' && (
-                  <>
-                    <StatusLabel tone="success">Certificate issued</StatusLabel>
-                    <a
-                      className={styles.action}
-                      href={myCertificatePdfUrl(course.certificate.id)}
-                      download
-                    >
-                      <DownloadSimpleIcon aria-hidden="true" size={16} weight="bold" />
-                      Download certificate
-                      <span className="visually-hidden"> for {course.title}</span>
-                    </a>
-                  </>
-                )}
-                {course.certificate?.status === 'REVOKED' && (
-                  <StatusLabel tone="neutral">Certificate revoked</StatusLabel>
-                )}
               </div>
             </li>
           ))}

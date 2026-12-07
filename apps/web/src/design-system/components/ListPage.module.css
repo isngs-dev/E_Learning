@@ -18,13 +18,14 @@
   display: grid;
   justify-items: start;
   gap: var(--space-3);
-  padding: var(--space-8) var(--space-6);
+  padding: var(--space-10) var(--space-8);
   background: var(--color-surface);
   border: var(--border-width) dashed var(--color-border-strong);
   border-radius: var(--radius-panel);
 }
 
 .emptyTitle {
+  font-size: var(--text-section);
   font-weight: var(--weight-semibold);
 }
 
@@ -35,10 +36,15 @@
   background: var(--color-surface);
   border: var(--border-width) solid var(--color-border);
   border-radius: var(--radius-panel);
+  box-shadow: var(--shadow-sm);
 }
 
 .tableWrap[aria-busy='true'] {
   opacity: 0.7;
+}
+
+.tableWrap:focus-visible {
+  border-radius: var(--radius-panel);
 }
 
 .table {
@@ -46,6 +52,12 @@
   min-width: 40rem;
   border-collapse: collapse;
   font-size: var(--text-label);
+}
+
+.table caption:not(:global(.visually-hidden)) {
+  padding: var(--space-3) var(--space-4);
+  text-align: left;
+  border-bottom: var(--border-width) solid var(--color-border);
 }
 
 .table th,
@@ -56,14 +68,30 @@
   vertical-align: middle;
 }
 
-.table th {
+.table thead th {
   background: var(--color-surface-subtle);
   color: var(--color-text-secondary);
+  font-size: var(--text-caption);
   font-weight: var(--weight-semibold);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
   white-space: nowrap;
 }
 
-.table tbody tr:last-child td {
+.table tbody th {
+  font-weight: var(--weight-medium);
+}
+
+.table tbody tr {
+  transition: background-color var(--duration-fast) var(--easing-standard);
+}
+
+.table tbody tr:hover {
+  background: var(--color-canvas);
+}
+
+.table tbody tr:last-child td,
+.table tbody tr:last-child th {
   border-bottom: 0;
 }
 
@@ -76,6 +104,8 @@
   border: 0;
   color: inherit;
   font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
   cursor: pointer;
 }
 
@@ -87,7 +117,11 @@
   display: block;
   color: var(--color-text-primary);
   font-size: var(--text-body);
-  font-weight: var(--weight-medium);
+  font-weight: var(--weight-semibold);
+}
+
+a.name {
+  color: var(--color-brand);
 }
 
 .you {

@@ -1,4 +1,9 @@
-import type { LearnerAssessmentSummary, LearnerResource, Progress } from '@elearning/contracts';
+import type {
+  LearnerAssessmentSummary,
+  LearnerCourse,
+  LearnerResource,
+  Progress,
+} from '@elearning/contracts';
 import {
   ArrowLeftIcon,
   DownloadSimpleIcon,
@@ -12,7 +17,8 @@ import { Link, useParams } from 'react-router';
 import { Banner } from '../../design-system/components/Banner.tsx';
 import { Button } from '../../design-system/components/Button.tsx';
 import { Checkbox } from '../../design-system/components/Checkbox.tsx';
-import { PageHeader } from '../../design-system/components/PageHeader.tsx';
+import { ProgressBar, ProgressRing } from '../../design-system/components/Charts.tsx';
+import { PageHeader, useDocumentTitle } from '../../design-system/components/PageHeader.tsx';
 import { StatusLabel } from '../../design-system/components/StatusLabel.tsx';
 import { ApiError } from '../../lib/api-client.ts';
 import { STAGE_LABELS } from '../assessments/labels.ts';
@@ -261,117 +267,181 @@ export function LearnerCoursePage() {
     );
   }
 
-  const data = course.data;
+  return <CourseView data={course.data} />;
+}
+
+function CourseView({ data }: { data: LearnerCourse }) {
+  useDocumentTitle(data.title);
   const stage = (name: LearnerAssessmentSummary['stage'], moduleId: string | null = null) =>
     data.assessments.filter((a) => a.stage === name && a.moduleId === moduleId);
+  const topicCount = data.modules.reduce((n, m) => n + m.topics.length, 0);
   return (
     <div className={styles.page}>
       <Link to="/learner/courses" className={styles.back}>
         <ArrowLeftIcon aria-hidden="true" size={16} weight="bold" />
         My courses
       </Link>
-      <PageHeader
-        title={data.title}
-        description={`${data.code} · Assigned ${dateFormat.format(new Date(data.enrolledAt))}`}
-      />
+      <header className={styles.hero}>
+        <div className={styles.heroText}>
+          <p className={styles.heroEyebrow}>{data.code}</p>
+          <h1 className={styles.heroTitle}>{data.title}</h1>
+          {data.summary !== '' && <p className={styles.heroSummary}>{data.summary}</p>}
+          <p className={styles.heroMeta}>
+            Assigned {dateFormat.format(new Date(data.enrolledAt))} · {data.modules.length}{' '}
+            {data.modules.length === 1 ? 'module' : 'modules'} · {topicCount}{' '}
+            {topicCount === 1 ? 'topic' : 'topics'}
+          </p>
+        </div>
+        {data.progress.percent !== null && (
+          <div className={styles.heroRing}>
+            <ProgressRing value={data.progress.percent} tone="ink" size={104} />
+            <span className={styles.heroRingLabel}>complete</span>
+          </div>
+        )}
+      </header>
       {data.status === 'DEACTIVATED' && (
         <Banner tone="info">This course has been closed. You can still read its materials.</Banner>
       )}
-      {data.progress.percent !== null && (
-        <section className={styles.progress} aria-labelledby="progress-heading">
-          <h2 id="progress-heading" className={styles.progressLabel}>
-            Your progress
-          </h2>
-          <p className={styles.meta}>{progressText(data.progress)}</p>
-          <progress
-            className={styles.progressBar}
-            value={data.progress.percent}
-            max={100}
-            aria-labelledby="progress-heading"
+      <div className={styles.courseLayout}>
+        <div className={styles.courseAside}>
+          {data.progress.percent !== null && (
+            <section className={styles.panel} aria-labelledby="progress-heading">
+              <h2 id="progress-heading" className={styles.panelTitle}>
+                Your progress
+              </h2>
+              <p className={styles.meta}>{progressText(data.progress)}</p>
+              <ProgressBar value={data.progress.percent} labelledBy="progress-heading" />
+              <p className={styles.muted}>
+                Mark materials as completed when you have studied them. Submitted assessments count
+                too.
+              </p>
+            </section>
+          )}
+          <CertificatePanel
+            certificate={data.certificate}
+            awardsCertificate={stage('COURSE_POST').length > 0}
           />
-          <p className={styles.muted}>
-            Mark materials as completed when you have studied them. Submitted assessments count too.
-          </p>
-        </section>
-      )}
-      <CertificatePanel
-        certificate={data.certificate}
-        awardsCertificate={stage('COURSE_POST').length > 0}
-      />
-      <MyResults courseId={data.id} />
-      {data.insight !== null && (
-        <section className={styles.panel} aria-labelledby="insight-heading">
-          <h2 id="insight-heading" className={styles.progressLabel}>
-            Study suggestions
-          </h2>
-          <p className={styles.meta}>
-            Written by AI from your graded answers and checked by an administrator on{' '}
-            {dateFormat.format(new Date(data.insight.approvedAt))}. Suggestions only: they do not
-            change your marks or results.
-          </p>
-          <InsightView insight={data.insight} />
-        </section>
-      )}
-      {data.summary !== '' && <p className={styles.lead}>{data.summary}</p>}
-      {data.description !== '' && <p className={styles.description}>{data.description}</p>}
+        </div>
+        <div className={styles.courseMain}>
+          <MyResults courseId={data.id} />
+          {data.insight !== null && (
+            <section className={styles.panel} aria-labelledby="insight-heading">
+              <h2 id="insight-heading" className={styles.panelTitle}>
+                {data.insight.automatic ? 'Your course summary' : 'Study suggestions'}
+              </h2>
+              <p className={styles.meta}>
+                {data.insight.automatic
+                  ? `Written by AI from your starting and final results when you finished the course, on ${dateFormat.format(new Date(data.insight.approvedAt))}. It has not been checked by an administrator.`
+                  : `Written by AI from your graded answers and checked by an administrator on ${dateFormat.format(new Date(data.insight.approvedAt))}.`}{' '}
+                Suggestions only: they do not change your marks or results.
+              </p>
+              <InsightView insight={data.insight} linkCourses />
+            </section>
+          )}
+          {data.description !== '' && (
+            <section className={styles.about} aria-labelledby="about-heading">
+              <h2 id="about-heading" className={styles.sectionTitle}>
+                About this course
+              </h2>
+              <p className={styles.description}>{data.description}</p>
+            </section>
+          )}
 
-      <Assessments courseId={data.id} items={stage('COURSE_PRE')} label="Before the modules" />
-      {data.modules.length === 0 && <p className={styles.muted}>This course has no content yet.</p>}
-      <ol className={styles.modules}>
-        {data.modules.map((module, index) => (
-          <li key={module.id} className={styles.module}>
-            <h2 className={styles.moduleTitle}>
-              <span className={styles.number}>Module {index + 1}</span> {module.title}
+          <section className={styles.content} aria-labelledby="content-heading">
+            <h2 id="content-heading" className={styles.sectionTitle}>
+              Course content
             </h2>
-            {progressText(module.progress) !== null && (
-              <p className={styles.meta}>{progressText(module.progress)}</p>
-            )}
-            {module.description !== '' && <p className={styles.muted}>{module.description}</p>}
             <Assessments
               courseId={data.id}
-              items={stage('MODULE_PRE', module.id)}
-              label={`Before ${module.title}`}
+              items={stage('COURSE_PRE')}
+              label="Before the modules"
             />
-            {module.locked && (
-              <p className={styles.locked}>
-                <LockSimpleIcon aria-hidden="true" size={16} weight="bold" />
-                <span>
-                  <span className="visually-hidden">Locked. </span>
-                  {module.lockedReason}
-                </span>
-              </p>
+            {data.modules.length === 0 && (
+              <p className={styles.muted}>This course has no content yet.</p>
             )}
-            <ol className={styles.topics}>
-              {module.topics.map((topic) => (
-                <li key={topic.id} className={styles.topic}>
-                  <h3 className={styles.topicTitle}>{topic.title}</h3>
-                  {topic.description !== '' && <p className={styles.muted}>{topic.description}</p>}
-                  {topic.resources.length === 0 ? (
-                    <p className={styles.muted}>No materials yet.</p>
-                  ) : (
-                    <ul className={styles.resources}>
-                      {topic.resources.map((resource) => (
-                        <ResourceItem
-                          key={resource.id}
-                          courseId={data.id}
-                          resource={resource}
-                          readOnly={data.status !== 'PUBLISHED'}
+            <ol className={styles.modules}>
+              {data.modules.map((module, index) => (
+                <li key={module.id} className={styles.module}>
+                  <div className={styles.moduleHeader}>
+                    <span className={styles.moduleBadge} aria-hidden="true">
+                      {index + 1}
+                    </span>
+                    <div className={styles.moduleHeading}>
+                      <h3 className={styles.moduleTitle}>
+                        <span className={styles.number}>Module {index + 1}</span> {module.title}
+                      </h3>
+                      {progressText(module.progress) !== null && (
+                        <p className={styles.meta} id={`progress-${module.id}`}>
+                          {progressText(module.progress)}
+                        </p>
+                      )}
+                    </div>
+                    {module.progress.percent !== null && (
+                      <div className={styles.moduleBar}>
+                        <ProgressBar
+                          value={module.progress.percent}
+                          labelledBy={`progress-${module.id}`}
                         />
-                      ))}
-                    </ul>
+                      </div>
+                    )}
+                  </div>
+                  {module.description !== '' && (
+                    <p className={styles.muted}>{module.description}</p>
                   )}
+                  <Assessments
+                    courseId={data.id}
+                    items={stage('MODULE_PRE', module.id)}
+                    label={`Before ${module.title}`}
+                  />
+                  {module.locked && (
+                    <p className={styles.locked}>
+                      <LockSimpleIcon aria-hidden="true" size={16} weight="bold" />
+                      <span>
+                        <span className="visually-hidden">Locked. </span>
+                        {module.lockedReason}
+                      </span>
+                    </p>
+                  )}
+                  <ol className={styles.topics}>
+                    {module.topics.map((topic) => (
+                      <li key={topic.id} className={styles.topic}>
+                        <h4 className={styles.topicTitle}>{topic.title}</h4>
+                        {topic.description !== '' && (
+                          <p className={styles.muted}>{topic.description}</p>
+                        )}
+                        {topic.resources.length === 0 ? (
+                          <p className={styles.muted}>No materials yet.</p>
+                        ) : (
+                          <ul className={styles.resources}>
+                            {topic.resources.map((resource) => (
+                              <ResourceItem
+                                key={resource.id}
+                                courseId={data.id}
+                                resource={resource}
+                                readOnly={data.status !== 'PUBLISHED'}
+                              />
+                            ))}
+                          </ul>
+                        )}
+                      </li>
+                    ))}
+                  </ol>
+                  <Assessments
+                    courseId={data.id}
+                    items={stage('MODULE_POST', module.id)}
+                    label={`After ${module.title}`}
+                  />
                 </li>
               ))}
             </ol>
             <Assessments
               courseId={data.id}
-              items={stage('MODULE_POST', module.id)}
-              label={`After ${module.title}`}
+              items={stage('COURSE_POST')}
+              label="After the modules"
             />
-          </li>
-        ))}
-      </ol>
-      <Assessments courseId={data.id} items={stage('COURSE_POST')} label="After the modules" />
+          </section>
+        </div>
+      </div>
     </div>
   );
 }

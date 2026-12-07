@@ -1,20 +1,32 @@
-import type { AiAnalysesResponse, AiAnalysis, LearnerInsight } from '@elearning/contracts';
-import { and, desc, eq, gte, inArray, lt, sql } from 'drizzle-orm';
+import type {
+  AiAnalysesResponse,
+  AiAnalysis,
+  AiInsight,
+  LearnerInsight,
+  NextCourse,
+} from '@elearning/contracts';
+import { and, asc, desc, eq, gte, inArray, lt, ne, notExists, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import type { Logger } from 'pino';
 import type { Database, Db } from '../../db/client.ts';
 import {
   aiAnalyses,
+  aiGradings,
   assessmentItemObjectives,
+  assessments,
+  attemptResults,
+  attempts,
+  courses,
   enrolments,
   learningObjectives,
+  type StoredInsight,
   users,
 } from '../../db/schema/index.ts';
 import type { JobQueue } from '../../jobs/queue.ts';
 import { type AiAnalyseJob, QUEUES } from '../../jobs/queues.ts';
 import { AppError } from '../../lib/errors.ts';
 import { isUniqueViolation } from '../../lib/sql.ts';
-import { getAdminAttempt } from '../attempts/service.ts';
+import { applyAiGrades, getAdminAttempt, ungradedWrittenAnswers } from '../attempts/service.ts';
 import { recordAudit } from '../audit/record.ts';
 import type { Actor } from '../courses/service.ts';
 import { enrolmentPerformance } from '../performance/service.ts';
@@ -22,12 +34,20 @@ import type { AiProvider } from './provider.ts';
 import {
   type AnalysisInput,
   type AnalysisQuestion,
+  CATALOGUE_LIMIT,
+  type CatalogueEntry,
   costMicroUsd,
+  GRADING_PROMPT_VERSION,
+  GRADING_SYSTEM_PROMPT,
   inputHash,
+  keepKnownCourses,
+  markingPrompt,
   monthStart,
   PROMPT_VERSION,
   SYSTEM_PROMPT,
+  toCatalogueEntry,
   toInput,
+  toMarkingInput,
   toQuestion,
   usd,
   userPrompt,
@@ -70,12 +90,24 @@ const NOT_REVIEWABLE = new AppError(
 /** A request whose job was lost (worker stopped) stops blocking new ones after this long. */
 const STALE_MS = 15 * 60_000;
 
+/** Insights stored before course suggestions existed read as having none. */
+const withCourses = (insight: StoredInsight): AiInsight => ({
+  ...insight,
+  nextCourses: insight.nextCourses ?? [],
+});
+
+/** Analyses and AI marking share one monthly budget. */
 async function spentThisMonth(db: Db): Promise<number> {
-  const [row] = await db
+  const since = monthStart(new Date());
+  const [analysed] = await db
     .select({ spent: sql<string>`coalesce(sum(${aiAnalyses.costMicroUsd}), 0)` })
     .from(aiAnalyses)
-    .where(gte(aiAnalyses.requestedAt, monthStart(new Date())));
-  return Number(row?.spent ?? 0);
+    .where(gte(aiAnalyses.requestedAt, since));
+  const [marked] = await db
+    .select({ spent: sql<string>`coalesce(sum(${aiGradings.costMicroUsd}), 0)` })
+    .from(aiGradings)
+    .where(gte(aiGradings.startedAt, since));
+  return Number(analysed?.spent ?? 0) + Number(marked?.spent ?? 0);
 }
 
 const requester = alias(users, 'requester');
@@ -101,7 +133,8 @@ async function analyses(db: Db, where: ReturnType<typeof eq>, limit: number) {
     failure: a.failure,
     model: a.model,
     costUsd: usd(a.costMicroUsd),
-    insight: a.insight,
+    automatic: a.triggerAttemptId !== null,
+    insight: a.insight === null ? null : withCourses(a.insight),
   }));
 }
 
@@ -218,6 +251,33 @@ export async function analysisInput(db: Db, enrolmentId: string): Promise<Analys
   return toInput(performance, attempts);
 }
 
+/** Published courses the enrolment's learner is not enrolled in, for next-course suggestions. */
+export async function otherCourses(db: Db, enrolmentId: string): Promise<CatalogueEntry[]> {
+  const [enrolment] = await db
+    .select({ learnerId: enrolments.learnerId })
+    .from(enrolments)
+    .where(eq(enrolments.id, enrolmentId));
+  if (enrolment === undefined) return [];
+  const mine = db
+    .select({ id: enrolments.id })
+    .from(enrolments)
+    .where(
+      and(
+        eq(enrolments.courseId, courses.id),
+        eq(enrolments.learnerId, enrolment.learnerId),
+        eq(enrolments.status, 'ACTIVE'),
+      ),
+    );
+  const rows = await db
+    .select({ code: courses.code, title: courses.title, summary: courses.summary })
+    .from(courses)
+    .where(and(eq(courses.status, 'PUBLISHED'), notExists(mine)))
+    .orderBy(asc(courses.title))
+    // ponytail: the first 30 by title; rank by relevance if catalogues grow past that.
+    .limit(CATALOGUE_LIMIT);
+  return rows.map(toCatalogueEntry);
+}
+
 export interface AnalysisDeps {
   database: Database;
   provider: AiProvider;
@@ -248,6 +308,7 @@ export async function runAnalysis(deps: AnalysisDeps, job: AiAnalyseJob): Promis
   if (input.assessments.length === 0) {
     return finish({ status: 'FAILED', failure: 'NOTHING_TO_ANALYSE' });
   }
+  input.otherCourses = await otherCourses(db, row.enrolmentId);
 
   const user = userPrompt(input);
   const provenance = {
@@ -272,10 +333,186 @@ export async function runAnalysis(deps: AnalysisDeps, job: AiAnalyseJob): Promis
     costMicroUsd: costMicroUsd(deps.provider.model, reply.usage),
   };
   if (reply.outcome === 'OK') {
+    const insight = {
+      ...reply.insight,
+      nextCourses: keepKnownCourses(reply.insight.nextCourses, input.otherCourses),
+    };
+    // Course-completion analyses go straight to the learner (D-05 revised); others wait for review.
+    if (row.triggerAttemptId !== null) {
+      deps.logger.info({ analysisId: row.id, ...usage }, 'AI course-completion analysis shown');
+      return finish({
+        ...provenance,
+        ...usage,
+        status: 'APPROVED',
+        reviewedAt: new Date(),
+        insight,
+      });
+    }
     deps.logger.info({ analysisId: row.id, ...usage }, 'AI analysis ready for review');
-    return finish({ ...provenance, ...usage, status: 'PENDING_REVIEW', insight: reply.insight });
+    return finish({ ...provenance, ...usage, status: 'PENDING_REVIEW', insight });
   }
   return finish({ ...provenance, ...usage, status: 'FAILED', failure: reply.outcome });
+}
+
+/** Only courses finished this recently get an automatic analysis, so switching AI on does not bill for old history. */
+const COMPLETION_WINDOW_MS = 7 * 24 * 60 * 60_000;
+
+/**
+ * Worker sweep, every minute (D-05 revised): one automatic analysis for each graded, released
+ * course post-assessment attempt, pass or fail. Nothing happens while AI is off or over budget.
+ * Returns how many analyses were queued.
+ */
+export async function queueCompletionAnalyses(
+  database: Database,
+  jobs: JobQueue,
+  settings: AiSettings,
+  now = new Date(),
+): Promise<number> {
+  if (!settings.enabled) return 0;
+  if (!withinBudget(await spentThisMonth(database.db), settings.monthlyBudgetUsd)) return 0;
+  const analysed = database.db
+    .select({ id: aiAnalyses.id })
+    .from(aiAnalyses)
+    .where(eq(aiAnalyses.triggerAttemptId, attempts.id));
+  const finished = await database.db
+    .select({ attemptId: attempts.id, enrolmentId: attempts.enrolmentId })
+    .from(attempts)
+    .innerJoin(assessments, eq(assessments.id, attempts.assessmentId))
+    .innerJoin(attemptResults, eq(attemptResults.attemptId, attempts.id))
+    .innerJoin(enrolments, eq(enrolments.id, attempts.enrolmentId))
+    .where(
+      and(
+        eq(assessments.stage, 'COURSE_POST'),
+        eq(attempts.status, 'GRADED'),
+        eq(enrolments.status, 'ACTIVE'),
+        gte(attemptResults.releasedAt, new Date(now.getTime() - COMPLETION_WINDOW_MS)),
+        notExists(analysed),
+      ),
+    )
+    .limit(20);
+  let queued = 0;
+  for (const f of finished) {
+    await database.transaction(async (tx) => {
+      // Skipped (not failed) if an Admin's request for this learner is being prepared.
+      const [created] = await tx.db
+        .insert(aiAnalyses)
+        .values({ enrolmentId: f.enrolmentId, triggerAttemptId: f.attemptId })
+        .onConflictDoNothing()
+        .returning({ id: aiAnalyses.id });
+      if (created === undefined) return;
+      const job: AiAnalyseJob = { analysisId: created.id };
+      await jobs.send(QUEUES.aiAnalyse, job, tx.sql);
+      queued += 1;
+    });
+  }
+  return queued;
+}
+
+/**
+ * Worker sweep, every minute (D-49): the AI marks the written answers of each attempt waiting
+ * for grading, and its marks are final. Returns how many attempts were graded.
+ */
+export async function gradeWrittenAnswers(deps: AnalysisDeps, now = new Date()): Promise<number> {
+  if (!deps.settings.enabled) return 0;
+  const tried = deps.database.db
+    .select({ id: aiGradings.id })
+    .from(aiGradings)
+    .where(eq(aiGradings.attemptId, attempts.id));
+  const waiting = await deps.database.db
+    .select({ id: attempts.id })
+    .from(attempts)
+    .where(
+      and(
+        eq(attempts.status, 'PENDING_REVIEW'),
+        gte(attempts.submittedAt, new Date(now.getTime() - COMPLETION_WINDOW_MS)),
+        notExists(tried),
+      ),
+    )
+    .orderBy(asc(attempts.submittedAt))
+    .limit(10);
+  let graded = 0;
+  for (const { id } of waiting) if (await markAttempt(deps, id)) graded += 1;
+  return graded;
+}
+
+/**
+ * Marks one attempt's written answers with AI and applies the marks as final (D-49). One try
+ * per attempt: if AI is off, over budget, unreachable, refuses or replies out of range, the
+ * attempt stays with an Admin. Returns true when the attempt was graded.
+ */
+export async function markAttempt(deps: AnalysisDeps, attemptId: string): Promise<boolean> {
+  if (!deps.settings.enabled) return false;
+  const { db } = deps.database;
+  const [claim] = await db
+    .insert(aiGradings)
+    .values({ attemptId })
+    .onConflictDoNothing()
+    .returning({ id: aiGradings.id });
+  if (claim === undefined) return false;
+  const finish = async (values: Partial<typeof aiGradings.$inferInsert>) => {
+    await db
+      .update(aiGradings)
+      .set({ ...values, completedAt: new Date() })
+      .where(eq(aiGradings.id, claim.id));
+  };
+  if (!withinBudget(await spentThisMonth(db), deps.settings.monthlyBudgetUsd)) {
+    await finish({ status: 'FAILED', failure: 'BUDGET' });
+    return false;
+  }
+  const answers = await ungradedWrittenAnswers(db, attemptId);
+  if (answers.length === 0) {
+    await finish({ status: 'FAILED', failure: 'NOTHING_TO_ANALYSE' });
+    return false;
+  }
+  const prompts = answers.map((a) => markingPrompt(toMarkingInput(a)));
+  const usage = { inputTokens: 0, outputTokens: 0 };
+  const meta = () => ({
+    model: deps.provider.model,
+    promptVersion: GRADING_PROMPT_VERSION,
+    inputHash: inputHash(prompts.join('|')),
+    ...usage,
+    costMicroUsd: costMicroUsd(deps.provider.model, usage),
+  });
+  const grades: { itemId: string; awardedMarks: number; comment: string }[] = [];
+  for (const [i, answer] of answers.entries()) {
+    let failure: 'UNAVAILABLE' | 'REFUSED' | 'INVALID_OUTPUT' | null = null;
+    try {
+      const reply = await deps.provider.mark({
+        system: GRADING_SYSTEM_PROMPT,
+        user: prompts[i] ?? '',
+      });
+      usage.inputTokens += reply.usage.inputTokens;
+      usage.outputTokens += reply.usage.outputTokens;
+      if (reply.outcome !== 'OK') failure = reply.outcome;
+      else if (reply.mark.marks > answer.maxMarks) failure = 'INVALID_OUTPUT';
+      else {
+        grades.push({
+          itemId: answer.itemId,
+          awardedMarks: reply.mark.marks,
+          comment: `AI: ${reply.mark.comment}`,
+        });
+      }
+    } catch (error) {
+      // Only the error's kind is logged: never the prompt, which holds learner answers.
+      deps.logger.warn(
+        { attemptId, error: error instanceof Error ? error.name : 'unknown' },
+        'AI marking unavailable',
+      );
+      failure = 'UNAVAILABLE';
+    }
+    if (failure !== null) {
+      await finish({ ...meta(), status: 'FAILED', failure });
+      return false;
+    }
+  }
+  const applied = await applyAiGrades(deps.database, attemptId, grades);
+  await finish(
+    applied
+      ? { ...meta(), status: 'GRADED' }
+      : { ...meta(), status: 'FAILED', failure: 'NOTHING_TO_ANALYSE' },
+  );
+  if (applied) deps.logger.info({ attemptId, ...usage }, 'written answers marked by AI');
+  return applied;
 }
 
 /** S7.4: approve or reject once (D-05). */
@@ -308,14 +545,64 @@ export async function reviewAnalysis(
   return getAnalysis(database.db, id);
 }
 
-/** The latest approved analysis, as the learner sees it; null when there is none. */
+/**
+ * The latest approved or automatic analysis, as the learner sees it; null when there is none.
+ * Suggested courses are shown only while published and not yet joined.
+ */
 export async function learnerInsight(db: Db, enrolmentId: string): Promise<LearnerInsight | null> {
   const [row] = await db
-    .select({ insight: aiAnalyses.insight, reviewedAt: aiAnalyses.reviewedAt })
+    .select({
+      insight: aiAnalyses.insight,
+      reviewedAt: aiAnalyses.reviewedAt,
+      triggerAttemptId: aiAnalyses.triggerAttemptId,
+      learnerId: enrolments.learnerId,
+      courseId: enrolments.courseId,
+    })
     .from(aiAnalyses)
+    .innerJoin(enrolments, eq(enrolments.id, aiAnalyses.enrolmentId))
     .where(and(eq(aiAnalyses.enrolmentId, enrolmentId), eq(aiAnalyses.status, 'APPROVED')))
     .orderBy(desc(aiAnalyses.reviewedAt))
     .limit(1);
   if (row === undefined || row.insight === null || row.reviewedAt === null) return null;
-  return { ...row.insight, approvedAt: row.reviewedAt.toISOString() };
+  const insight = withCourses(row.insight);
+  const codes = insight.nextCourses.map((c) => c.code);
+  const joined = db
+    .select({ id: enrolments.id })
+    .from(enrolments)
+    .where(
+      and(
+        eq(enrolments.courseId, courses.id),
+        eq(enrolments.learnerId, row.learnerId),
+        eq(enrolments.status, 'ACTIVE'),
+      ),
+    );
+  const available =
+    codes.length === 0
+      ? []
+      : await db
+          .select({
+            courseId: courses.id,
+            code: courses.code,
+            title: courses.title,
+            summary: courses.summary,
+          })
+          .from(courses)
+          .where(
+            and(
+              inArray(courses.code, codes),
+              eq(courses.status, 'PUBLISHED'),
+              ne(courses.id, row.courseId),
+              notExists(joined),
+            ),
+          );
+  const nextCourses = insight.nextCourses.flatMap((pick): NextCourse[] => {
+    const course = available.find((c) => c.code === pick.code);
+    return course === undefined ? [] : [{ ...course, reason: pick.reason }];
+  });
+  return {
+    ...insight,
+    nextCourses,
+    approvedAt: row.reviewedAt.toISOString(),
+    automatic: row.triggerAttemptId !== null,
+  };
 }

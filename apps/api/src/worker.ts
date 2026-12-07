@@ -11,12 +11,13 @@ import {
   type SendPasswordLinkJob,
   type VerifyUploadJob,
 } from './jobs/queues.ts';
+import type { JobQueue } from './jobs/queue.ts';
 import { loggerOptions } from './lib/logger.ts';
 import { createMailer } from './lib/mailer.ts';
 import { clamavScanner, skipScan } from './lib/malware-scan.ts';
 import { createStorage } from './lib/storage.ts';
 import { anthropicProvider } from './modules/ai/provider.ts';
-import { runAnalysis } from './modules/ai/service.ts';
+import { gradeWrittenAnswers, queueCompletionAnalyses, runAnalysis } from './modules/ai/service.ts';
 import { expireOverdue } from './modules/attempts/service.ts';
 import { purgeAbandonedUploads, verifyUpload } from './modules/courses/uploads.ts';
 import { sendEmailCode } from './modules/identity/email-codes.ts';
@@ -103,6 +104,24 @@ try {
   await boss.work<AiAnalyseJob>(QUEUES.aiAnalyse, async ([job]) => {
     if (job) await runAnalysis(aiDeps, job.data);
   });
+  // Course-completion analyses (D-05 revised), shown to the learner without review.
+  const jobs: JobQueue = {
+    async send(name, data, tx) {
+      await boss.send(name, data, tx === undefined ? {} : { db: tx });
+    },
+    stop: () => Promise.resolve(),
+  };
+  await boss.work(QUEUES.aiCompletions, async () => {
+    const queued = await queueCompletionAnalyses(database, jobs, aiDeps.settings);
+    if (queued > 0) logger.info({ queued }, 'course-completion analyses queued');
+  });
+  await boss.schedule(QUEUES.aiCompletions, '* * * * *');
+  // Written answers marked by AI, final without review (D-49); failures stay with an Admin.
+  await boss.work(QUEUES.aiMarking, async () => {
+    const graded = await gradeWrittenAnswers(aiDeps);
+    if (graded > 0) logger.info({ graded }, 'attempts marked by AI');
+  });
+  await boss.schedule(QUEUES.aiMarking, '* * * * *');
   logger.info('worker started');
 } catch (err) {
   logger.fatal({ err }, 'worker failed to start');

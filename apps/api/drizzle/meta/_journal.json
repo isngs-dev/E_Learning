@@ -92,6 +92,20 @@
       "when": 1796627637696,
       "tag": "0012_learner_self_service",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1796649244057,
+      "tag": "0013_ai_course_completion",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1796653870734,
+      "tag": "0014_ai_grading",
+      "breakpoints": true
     }
   ]
 }

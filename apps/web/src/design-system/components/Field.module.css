@@ -6,7 +6,7 @@
 
 .label {
   font-size: var(--text-label);
-  font-weight: var(--weight-medium);
+  font-weight: var(--weight-semibold);
 }
 
 .description {
@@ -29,6 +29,14 @@
   border-radius: var(--radius-control);
   color: var(--color-text-primary);
   font: inherit;
+  transition:
+    border-color var(--duration-fast) var(--easing-standard),
+    box-shadow var(--duration-fast) var(--easing-standard);
+}
+
+.input[data-hovered]:not([data-focused], [data-invalid], [data-disabled]),
+.trigger[data-hovered] {
+  border-color: var(--color-text-secondary);
 }
 
 .input[data-focused],
@@ -116,7 +124,11 @@
   background: var(--color-surface);
   border: var(--border-width) solid var(--color-border-strong);
   border-radius: var(--radius-control);
-  box-shadow: 0 4px 16px rgb(27 26 23 / 12%);
+  box-shadow: var(--shadow-md);
+}
+
+.popover[data-entering] {
+  animation: el-pop var(--duration-fast) var(--easing-standard);
 }
 
 .listBox {
@@ -130,7 +142,7 @@
   justify-content: space-between;
   gap: var(--space-2);
   padding: var(--space-2) var(--space-3);
-  border-radius: 4px;
+  border-radius: 6px;
   cursor: default;
   outline: none;
 }
@@ -168,8 +180,11 @@
   height: 1.25rem;
   background: var(--color-surface);
   border: var(--border-width) solid var(--color-border-strong);
-  border-radius: 4px;
+  border-radius: 5px;
   color: var(--color-on-brand);
+  transition:
+    background-color var(--duration-fast) var(--easing-standard),
+    border-color var(--duration-fast) var(--easing-standard);
 }
 
 .checkbox[data-selected] .box {

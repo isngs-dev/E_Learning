@@ -12,11 +12,12 @@
   background: var(--color-surface);
   border: var(--border-width) solid var(--color-border);
   border-radius: var(--radius-panel);
+  box-shadow: var(--shadow-md);
 }
 
 .form {
   display: grid;
-  gap: var(--space-4);
+  gap: var(--space-5);
 }
 
 .formActions {
@@ -30,12 +31,24 @@
 
 .secondaryLink {
   font-size: var(--text-label);
+  font-weight: var(--weight-medium);
 }
 
 .altAction {
   text-align: center;
+  color: var(--color-text-secondary);
+}
+
+.altAction a {
+  font-weight: var(--weight-semibold);
 }
 
 .sentTo {
   overflow-wrap: anywhere;
+}
+
+@media (min-width: 30rem) {
+  .panel {
+    padding: var(--space-8);
+  }
 }

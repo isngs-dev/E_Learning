@@ -5,6 +5,7 @@ import type { ReactNode } from 'react';
 import { Link, useParams } from 'react-router';
 import { Banner } from '../../design-system/components/Banner.tsx';
 import { Button } from '../../design-system/components/Button.tsx';
+import { ComparisonChart, PercentChart, toNumber } from '../../design-system/components/Charts.tsx';
 import list from '../../design-system/components/ListPage.module.css';
 import { PageHeader } from '../../design-system/components/PageHeader.tsx';
 import { StatusLabel } from '../../design-system/components/StatusLabel.tsx';
@@ -117,7 +118,7 @@ export function LearnerPerformancePage() {
       </p>
 
       <section aria-labelledby="progress-heading" className={styles.section}>
-        <h2 id="progress-heading" className={editor.sectionTitle}>
+        <h2 id="progress-heading" className={styles.sectionTitle}>
           Progress
         </h2>
         <dl className={styles.figures}>
@@ -132,15 +133,30 @@ export function LearnerPerformancePage() {
             </div>
           ))}
         </dl>
-        <p className={styles.note}>
-          Required materials the learner marked as completed, and assessments they submitted.
-        </p>
+        <PercentChart
+          title="Progress by part"
+          note="Required materials the learner marked as completed, and assessments they submitted."
+          rows={[
+            { key: 'course', label: 'Whole course', value: data.progress.percent },
+            ...data.modules.map((m) => ({ key: m.id, label: m.title, value: m.progress.percent })),
+          ]}
+        />
       </section>
 
       <section aria-labelledby="change-heading" className={styles.section}>
-        <h2 id="change-heading" className={editor.sectionTitle}>
+        <h2 id="change-heading" className={styles.sectionTitle}>
           Pre- and post-assessment
         </h2>
+        <ComparisonChart
+          title="Scores before and after"
+          note="The table below has the figures and the change in points."
+          rows={data.comparisons.map((c) => ({
+            key: c.moduleId ?? 'course',
+            label: c.moduleId === null ? 'Whole course' : c.title,
+            pre: toNumber(c.pre),
+            post: toNumber(c.post),
+          }))}
+        />
         <Table
           id="change-caption"
           caption="Pre- and post-assessment scores and the change in points"
@@ -159,7 +175,7 @@ export function LearnerPerformancePage() {
       </section>
 
       <section aria-labelledby="results-heading" className={styles.section}>
-        <h2 id="results-heading" className={editor.sectionTitle}>
+        <h2 id="results-heading" className={styles.sectionTitle}>
           Results
         </h2>
         {data.results.length === 0 ? (
@@ -193,9 +209,19 @@ export function LearnerPerformancePage() {
 
       {data.objectives.length > 0 && (
         <section aria-labelledby="objectives-heading" className={styles.section}>
-          <h2 id="objectives-heading" className={editor.sectionTitle}>
+          <h2 id="objectives-heading" className={styles.sectionTitle}>
             Objectives
           </h2>
+          <ComparisonChart
+            title="Objective scores"
+            note="Score per learning objective before and after. The table below has the marks."
+            rows={data.objectives.map((o) => ({
+              key: o.objectiveId,
+              label: o.statement,
+              pre: toNumber(o.pre?.percentage),
+              post: toNumber(o.post?.percentage),
+            }))}
+          />
           <Table
             id="objectives-caption"
             caption="Score per learning objective before and after, and whether it is a strong or weak area"
@@ -227,7 +253,7 @@ export function LearnerPerformancePage() {
 
       {data.benchmarks.length > 0 && (
         <section aria-labelledby="learner-benchmarks-heading" className={styles.section}>
-          <h2 id="learner-benchmarks-heading" className={editor.sectionTitle}>
+          <h2 id="learner-benchmarks-heading" className={styles.sectionTitle}>
             Benchmarks and KRAs
           </h2>
           <Table

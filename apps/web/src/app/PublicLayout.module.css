@@ -1,3 +1,10 @@
+.layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto 1fr;
+  min-height: 100vh;
+}
+
 .skipLink {
   position: absolute;
   left: var(--space-4);
@@ -6,6 +13,7 @@
   background: var(--color-surface);
   color: var(--color-brand);
   border-radius: var(--radius-control);
+  box-shadow: var(--shadow-md);
   z-index: 10;
 }
 
@@ -14,29 +22,43 @@
 }
 
 .topBar {
+  display: flex;
+  align-items: center;
+  min-height: 4rem;
+  padding: var(--space-2) var(--space-4);
   background: var(--color-surface);
   border-bottom: var(--border-width) solid var(--color-border);
 }
 
-.inner {
-  width: 100%;
-  max-width: var(--content-max-width);
-  margin: 0 auto;
-  padding: 0 var(--space-4);
-}
-
-.topBar .inner {
-  display: flex;
-  align-items: center;
-  min-height: 3.5rem;
-}
-
 .wordmark {
-  text-decoration: none;
-  font-family: var(--font-serif);
-  font-weight: var(--weight-medium);
-  font-size: var(--text-body);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
   color: var(--color-text-primary);
+  font-size: var(--text-label);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-tight);
+  text-decoration: none;
+}
+
+.wordmark:hover {
+  color: var(--color-text-primary);
+}
+
+.mark {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 2.25rem;
+  height: 2.25rem;
+  background: var(--color-ink);
+  border-radius: var(--radius-control);
+  color: var(--color-ink-accent);
+  font-weight: var(--weight-bold);
+}
+
+.aside {
+  display: none;
 }
 
 .main {
@@ -47,12 +69,85 @@
   outline: none;
 }
 
+.inner {
+  width: 100%;
+  max-width: var(--content-max-width);
+  margin: 0 auto;
+  padding: 0 var(--space-4);
+  animation: el-rise var(--duration-slow) var(--easing-emphasised) both;
+}
+
 @media (min-width: 48rem) {
+  .topBar {
+    padding: var(--space-2) var(--space-8);
+  }
+
   .inner {
     padding: 0 var(--space-8);
   }
 
   .main {
     padding-top: var(--space-12);
+  }
+}
+
+/* Wide screens: a quiet ink column beside the form. */
+@media (min-width: 64rem) {
+  .layout {
+    grid-template-columns: minmax(20rem, 28rem) minmax(0, 1fr);
+  }
+
+  .topBar {
+    grid-column: 1 / -1;
+  }
+
+  .aside {
+    display: grid;
+    align-content: center;
+    gap: var(--space-8);
+    padding: var(--space-12) var(--space-10);
+    background: var(--color-ink);
+    color: var(--color-on-ink);
+  }
+
+  .asideTitle {
+    font-size: 1.75rem;
+    font-weight: var(--weight-bold);
+    line-height: var(--leading-tight);
+    letter-spacing: -0.02em;
+    animation: el-rise var(--duration-slow) var(--easing-emphasised) both;
+  }
+
+  .points {
+    display: grid;
+    gap: var(--space-5);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    color: var(--color-on-ink-muted);
+  }
+
+  .points li {
+    display: flex;
+    gap: var(--space-3);
+    align-items: flex-start;
+    animation: el-rise var(--duration-slow) var(--easing-emphasised) both;
+  }
+
+  .points li:nth-child(2) {
+    animation-delay: 60ms;
+  }
+
+  .points li:nth-child(3) {
+    animation-delay: 120ms;
+  }
+
+  .points svg {
+    flex: none;
+    color: var(--color-ink-accent);
+  }
+
+  .main {
+    align-self: center;
   }
 }

@@ -32,7 +32,7 @@ Build the E-Learning & Training Performance Analytics Platform as a production-g
 - Secure server-side authorization for every protected operation.
 - Validate all external input.
 - Keep scoring and benchmark calculations deterministic and tested.
-- Keep AI advisory; never let AI determine authoritative marks or pass/fail outcomes.
+- Keep AI advisory, with one product-owner exception (D-49, 2026-12-07): AI marks written (descriptive) answers against their rubric and that mark is final; if AI is unavailable an Admin grades. AI never sets pass marks, scoring rules or benchmark calculations, and never changes a grade once stored.
 - Preserve historic assessment attempts and results.
 - Protect uploaded files and learner data.
 - Design accessible responsive interfaces with complete interaction states.

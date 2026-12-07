@@ -14,14 +14,14 @@ import { RequireRole } from './RequireRole.tsx';
 import { Shell, type NavItem } from './Shell.tsx';
 
 const ADMIN_NAV: readonly NavItem[] = [
-  { to: '/admin/dashboard', label: 'Dashboard', icon: ChartBarIcon },
-  { to: '/admin/courses', label: 'Courses', icon: BooksIcon },
-  { to: '/admin/grading', label: 'Grading', icon: ExamIcon },
-  { to: '/admin/enrolments', label: 'Enrolments', icon: ClipboardTextIcon },
-  { to: '/admin/batches', label: 'Batches', icon: UsersFourIcon },
-  { to: '/admin/users', label: 'Users', icon: UsersIcon },
-  { to: '/admin/system-status', label: 'System status', icon: PulseIcon },
-  { to: '/admin/account', label: 'Account', icon: UserCircleIcon },
+  { to: '/admin/dashboard', label: 'Dashboard', icon: ChartBarIcon, group: 'Overview' },
+  { to: '/admin/courses', label: 'Courses', icon: BooksIcon, group: 'Learning' },
+  { to: '/admin/grading', label: 'Grading', icon: ExamIcon, group: 'Learning' },
+  { to: '/admin/enrolments', label: 'Enrolments', icon: ClipboardTextIcon, group: 'People' },
+  { to: '/admin/batches', label: 'Batches', icon: UsersFourIcon, group: 'People' },
+  { to: '/admin/users', label: 'Users', icon: UsersIcon, group: 'People' },
+  { to: '/admin/system-status', label: 'System status', icon: PulseIcon, group: 'Settings' },
+  { to: '/admin/account', label: 'Account', icon: UserCircleIcon, group: 'Settings' },
 ];
 
 /** "Not now" lasts for this browser tab, so the offer returns at the next sign-in. */

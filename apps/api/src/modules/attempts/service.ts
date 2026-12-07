@@ -47,7 +47,7 @@ import {
 
 type Attempt = typeof attempts.$inferSelect;
 type ResultRow = typeof attemptResults.$inferSelect;
-type GradeInput = z.infer<typeof GradeRequestSchema>['grades'][number];
+export type GradeInput = z.infer<typeof GradeRequestSchema>['grades'][number];
 
 const NOT_FOUND = new AppError(404, 'not-found', 'This item does not exist.');
 const CLOSED = new AppError(
@@ -828,6 +828,115 @@ export async function gradeAttempt(
       metadata: { assessmentId: attempt.assessmentId, graded: grades.length, complete },
     });
     return getAdminAttempt(db, attempt.id);
+  });
+}
+
+/** A written answer still waiting for marks, with what the AI needs to mark it (D-49). */
+export interface WrittenAnswer {
+  itemId: string;
+  question: string;
+  rubric: string;
+  answer: string;
+  maxMarks: number;
+}
+
+/** The ungraded written answers of an attempt waiting for grading; empty otherwise. */
+export async function ungradedWrittenAnswers(db: Db, attemptId: string): Promise<WrittenAnswer[]> {
+  const rows = await db
+    .select({
+      itemId: responses.assessmentItemId,
+      answer: responses.answer,
+      content: assessmentItems.content,
+      marks: assessmentItems.marks,
+    })
+    .from(responses)
+    .innerJoin(attempts, eq(attempts.id, responses.attemptId))
+    .innerJoin(assessmentItems, eq(assessmentItems.id, responses.assessmentItemId))
+    .leftJoin(responseGrades, eq(responseGrades.responseId, responses.id))
+    .where(
+      and(
+        eq(responses.attemptId, attemptId),
+        eq(attempts.status, 'PENDING_REVIEW'),
+        isNull(responseGrades.id),
+      ),
+    );
+  return rows.flatMap((r): WrittenAnswer[] =>
+    r.content.type === 'DESCRIPTIVE'
+      ? [
+          {
+            itemId: r.itemId,
+            question: r.content.stem,
+            rubric: r.content.rubric,
+            answer: r.answer?.type === 'DESCRIPTIVE' ? r.answer.text : '',
+            maxMarks: r.marks,
+          },
+        ]
+      : [],
+  );
+}
+
+/**
+ * Stores the AI's marks for every remaining written answer and finishes the attempt, so the
+ * result is calculated and released like a manual grade (D-49). Returns false, changing
+ * nothing, if the attempt was graded meanwhile or the marks do not cover exactly what is left.
+ */
+export async function applyAiGrades(
+  database: Database,
+  attemptId: string,
+  grades: GradeInput[],
+): Promise<boolean> {
+  return database.transaction(async ({ db }) => {
+    const attempt = await lockAttempt(db, attemptId);
+    if (attempt.status !== 'PENDING_REVIEW') return false;
+    const left = await db
+      .select({
+        responseId: responses.id,
+        itemId: responses.assessmentItemId,
+        marks: assessmentItems.marks,
+      })
+      .from(responses)
+      .innerJoin(assessmentItems, eq(assessmentItems.id, responses.assessmentItemId))
+      .leftJoin(responseGrades, eq(responseGrades.responseId, responses.id))
+      .where(and(eq(responses.attemptId, attempt.id), isNull(responseGrades.id)));
+    const fits =
+      left.length === grades.length &&
+      grades.every((g) => {
+        const row = left.find((r) => r.itemId === g.itemId);
+        return (
+          row !== undefined &&
+          Number.isInteger(g.awardedMarks) &&
+          g.awardedMarks >= 0 &&
+          g.awardedMarks <= row.marks
+        );
+      });
+    if (!fits) return false;
+    await db.insert(responseGrades).values(
+      grades.map((g) => {
+        const row = left.find((r) => r.itemId === g.itemId);
+        if (row === undefined) throw new Error('checked above');
+        return {
+          responseId: row.responseId,
+          method: 'AI' as const,
+          awardedMarks: g.awardedMarks,
+          maxMarks: row.marks,
+          graderId: null,
+          comment: g.comment,
+          ruleVersion: RULE_VERSION,
+        };
+      }),
+    );
+    await finishGrading(db, attempt);
+    await recordAudit(
+      db,
+      { actorUserId: null, requestId: 'ai-grading', ipAddress: null },
+      {
+        action: 'attempt.ai_graded',
+        entityType: 'attempt',
+        entityId: attempt.id,
+        metadata: { assessmentId: attempt.assessmentId, graded: grades.length },
+      },
+    );
+    return true;
   });
 }
 

@@ -32,7 +32,9 @@ export function AnswerKey({ question }: { question: QuestionContent }) {
     case 'DESCRIPTIVE':
       return (
         <p className={styles.meta}>
-          {question.rubric === '' ? 'Graded by an Admin. No rubric.' : `Rubric: ${question.rubric}`}
+          {question.rubric === ''
+            ? 'No rubric: AI marks it against the question alone.'
+            : `Rubric: ${question.rubric}`}
         </p>
       );
   }

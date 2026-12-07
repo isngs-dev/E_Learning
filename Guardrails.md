@@ -32,7 +32,7 @@ Do not make irreversible architectural choices that prevent these decisions from
 
 ## 4. Data and AI guardrails
 - Treat learner submissions, uploaded documents and model outputs as untrusted.
-- Do not use AI output as the source of truth for numeric grades, pass/fail status or benchmark calculations.
+- Do not use AI output as the source of truth for numeric grades, pass/fail status or benchmark calculations, except the AI mark for a written answer against its rubric (D-49, approved by the product owner 2026-12-07). That mark is stored as an `AI` grade with provenance; totals, pass/fail and benchmarks are still calculated deterministically from the stored grades.
 - Never expose one learner's data to another learner.
 - Do not use learner data for model training unless there is explicit, documented authorization and consent.
 - Minimize data sent to AI providers and document the data flow.

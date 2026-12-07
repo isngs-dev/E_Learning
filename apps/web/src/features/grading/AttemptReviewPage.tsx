@@ -29,7 +29,9 @@ function GradeSummary({ item }: { item: Item }) {
   const who =
     item.grade.method === 'AUTO'
       ? 'Marked automatically'
-      : `Graded by ${item.grade.graderName ?? 'an Admin'}`;
+      : item.grade.method === 'AI'
+        ? 'Marked by AI against the rubric (final)'
+        : `Graded by ${item.grade.graderName ?? 'an Admin'}`;
   return (
     <div>
       <p>

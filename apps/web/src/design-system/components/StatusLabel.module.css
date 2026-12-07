@@ -2,11 +2,13 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
-  padding: var(--space-1) var(--space-2);
-  border-radius: var(--radius-control);
+  padding: 2px var(--space-3) 2px var(--space-2);
+  border-radius: var(--radius-pill);
   font-size: var(--text-label);
   font-weight: var(--weight-medium);
-  line-height: var(--leading-tight);
+  line-height: 1.4;
+  white-space: nowrap;
+  vertical-align: middle;
 }
 
 .success {

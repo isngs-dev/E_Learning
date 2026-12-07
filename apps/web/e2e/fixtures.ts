@@ -37,6 +37,10 @@ export const test = base.extend<{ consoleErrors: string[]; ipRateLimits: undefin
 export { expect };
 
 export async function expectNoAccessibilityViolations(page: Page): Promise<void> {
+  // Entrance animations fade content in; measure contrast once they have finished.
+  await page.evaluate(() =>
+    Promise.all(document.getAnimations().map((animation) => animation.finished.catch(() => null))),
+  );
   const results = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
     // React Aria's off-screen announcer keeps each announcement for 7 seconds; entries can

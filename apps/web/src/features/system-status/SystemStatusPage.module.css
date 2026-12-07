@@ -11,6 +11,7 @@
   background: var(--color-surface);
   border: var(--border-width) solid var(--color-border);
   border-radius: var(--radius-panel);
+  box-shadow: var(--shadow-sm);
 }
 
 .panelTitle {

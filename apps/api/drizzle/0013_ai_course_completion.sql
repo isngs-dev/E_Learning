@@ -1,0 +1,3 @@
+ALTER TABLE "ai_analyses" ADD COLUMN "trigger_attempt_id" uuid;--> statement-breakpoint
+ALTER TABLE "ai_analyses" ADD CONSTRAINT "ai_analyses_trigger_attempt_id_attempts_id_fk" FOREIGN KEY ("trigger_attempt_id") REFERENCES "public"."attempts"("id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
+CREATE UNIQUE INDEX "ai_analyses_trigger_attempt_id_index" ON "ai_analyses" USING btree ("trigger_attempt_id");

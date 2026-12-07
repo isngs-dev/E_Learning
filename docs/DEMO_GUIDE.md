@@ -73,6 +73,16 @@ Suggested demo course:
 
 You can build all of this live in the meeting instead; the steps are the same as Part 3.
 
+### Optional: five extra video courses and an unenrolled learner
+
+To fill the catalogue, run this once with `npm run dev` running (the worker must be up to check the videos):
+
+```powershell
+npm run demo:seed -w @elearning/api
+```
+
+It adds five published courses, each with six modules of three topics and one short video per topic (90 videos): `AI-201` Generative AI at Work, `SEC-110` Cybersecurity Essentials, `DATA-150` Data Analytics with Python, `CLOUD-120` Cloud Computing Fundamentals and `ESG-130` Sustainability and ESG Reporting. The videos are 8-second title cards recorded with Playwright's Chromium and uploaded through the normal upload, check and scan path. Each course also gets one learning objective per module and published assessments: a course pre- and post-assessment (one question from each module, 20 minutes) and a pre- and post-assessment for every module (three questions, 10 minutes), all with a 70% pass mark and post-assessments using the same questions as their pre-assessment. It also adds the Learner Daniel Mensah, who is enrolled in nothing, so you can show the empty state and self-enrolment from the catalogue. Her generated password is appended to the git-ignored `.env.demo` and never printed. Courses and the learner that already exist are skipped. The script refuses to run with `NODE_ENV=production`.
+
 ## Part 3: The walkthrough
 
 Each step says what to click and the point to make. "Say" lines are suggested talking points.

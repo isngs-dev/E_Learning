@@ -17,6 +17,8 @@ export interface NavItem {
   icon: Icon;
   /** Unread count shown after the label; hidden when zero. */
   count?: number;
+  /** Sidebar heading shown above the first item of each group. */
+  group?: string;
 }
 
 export interface ShellProps {
@@ -63,13 +65,26 @@ function SignOutButton() {
   );
 }
 
+const initials = (name: string) =>
+  name
+    .split(/\s+/)
+    .filter((part) => part !== '')
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase() ?? '')
+    .join('');
+
 export function Shell({ user, nav, layout, home, children }: ShellProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const navId = useId();
   const navLinks = (
     <ul className={cx(styles.navList)}>
-      {nav.map(({ to, label, icon: IconComponent, count = 0 }) => (
+      {nav.map(({ to, label, icon: IconComponent, count = 0, group }, index) => (
         <li key={to}>
+          {layout === 'sidebar' && group !== undefined && group !== nav[index - 1]?.group && (
+            <span className={cx(styles.navGroup)} aria-hidden="true">
+              {group}
+            </span>
+          )}
           <NavLink
             to={to}
             className={cx(styles.navLink)}
@@ -77,7 +92,7 @@ export function Shell({ user, nav, layout, home, children }: ShellProps) {
               setMenuOpen(false);
             }}
           >
-            <IconComponent aria-hidden="true" size={20} />
+            <IconComponent aria-hidden="true" size={20} className={cx(styles.navIcon)} />
             {label}
             {count > 0 && (
               <span className={cx(styles.count)}>
@@ -116,7 +131,10 @@ export function Shell({ user, nav, layout, home, children }: ShellProps) {
           </button>
         )}
         <Link to={home} className={cx(styles.wordmark)}>
-          {PRODUCT_NAME}
+          <span className={cx(styles.mark)} aria-hidden="true">
+            EL
+          </span>
+          <span className={cx(styles.wordmarkText)}>{PRODUCT_NAME}</span>
         </Link>
         {layout === 'top' && nav.length > 0 && (
           <nav aria-label="Main" className={cx(styles.topNav)}>
@@ -124,6 +142,9 @@ export function Shell({ user, nav, layout, home, children }: ShellProps) {
           </nav>
         )}
         <div className={cx(styles.account)}>
+          <span className={cx(styles.avatar)} aria-hidden="true">
+            {initials(user.name)}
+          </span>
           <span className={cx(styles.userName)}>{user.name}</span>
           <SignOutButton />
         </div>

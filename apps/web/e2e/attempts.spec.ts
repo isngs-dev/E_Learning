@@ -239,7 +239,7 @@ test.describe('taking assessments', () => {
       .getByRole('dialog', { name: 'Submit your answers?' })
       .getByRole('button', { name: 'Submit answers' })
       .click();
-    await expect(l.getByText(/Your result appears here when grading is finished/)).toBeVisible();
+    await expect(l.getByText(/Your written answers are being marked/)).toBeVisible();
 
     await page.goto('/admin/grading');
     await expect(page.getByRole('heading', { level: 1, name: 'Grading' })).toBeVisible();

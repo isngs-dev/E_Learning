@@ -7,7 +7,10 @@ const css = readFileSync(
   'utf8',
 );
 const tokens = Object.fromEntries(
-  [...css.matchAll(/--color-([a-z-]+):\s*(#[0-9a-f]{6})\s*;/gi)].map((m) => [m[1], m[2]]),
+  [...css.matchAll(/--((?:color|cover)-[a-z0-9-]+):\s*(#[0-9a-f]{6})\s*;/gi)].map((m) => [
+    m[1].replace(/^color-/, ''),
+    m[2],
+  ]),
 );
 
 const TEXT = 4.5; // normal text
@@ -50,6 +53,30 @@ const PAIRS = [
   ['text-primary', 'danger-subtle', TEXT],
   ['text-primary', 'info-subtle', TEXT],
   ['text-secondary', 'brand-subtle', TEXT],
+  ['brand-hover', 'brand-subtle', TEXT],
+  // Ink: Admin sidebar, course header, sign-in column
+  ['on-ink', 'ink', TEXT],
+  ['on-ink-muted', 'ink', TEXT],
+  ['ink-accent', 'ink', TEXT],
+  ['on-ink', 'ink-raised', TEXT],
+  ['on-ink-muted', 'ink-raised', TEXT],
+  ['ink-accent', 'ink-raised', TEXT],
+  ['ink', 'ink-accent', TEXT],
+  // Charts: marks against the card and against the empty track
+  ['chart-pre', 'surface', NON_TEXT],
+  ['chart-post', 'surface', NON_TEXT],
+  ['chart-3', 'surface', NON_TEXT],
+  ['chart-pre', 'chart-track', NON_TEXT],
+  ['chart-post', 'chart-track', NON_TEXT],
+  ['danger', 'chart-track', NON_TEXT],
+  ['border-strong', 'chart-track', NON_TEXT],
+  // Course covers carry the course code in white
+  ['on-ink', 'cover-1', TEXT],
+  ['on-ink', 'cover-2', TEXT],
+  ['on-ink', 'cover-3', TEXT],
+  ['on-ink', 'cover-4', TEXT],
+  ['on-ink', 'cover-5', TEXT],
+  ['on-ink', 'cover-6', TEXT],
 ];
 
 function luminance(hex) {

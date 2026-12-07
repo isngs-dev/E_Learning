@@ -5,79 +5,114 @@
  */
 :root {
   /* Surfaces */
-  --color-canvas: #f6f5f1;
+  --color-canvas: #f4f5f2;
   --color-surface: #ffffff;
-  --color-surface-subtle: #eeece6;
+  --color-surface-subtle: #eceeea;
 
   /* Text */
-  --color-text-primary: #1b1a17;
-  --color-text-secondary: #47443e;
-  --color-text-muted: #66625a;
+  --color-text-primary: #141a17;
+  --color-text-secondary: #3f4944;
+  --color-text-muted: #59635e;
 
   /* Lines */
-  --color-border: #dcd8cf;
-  --color-border-strong: #857f73;
+  --color-border: #dce0dc;
+  --color-border-strong: #78827d;
 
-  /* Brand */
-  --color-brand: #0d5c5a;
-  --color-brand-hover: #09474a;
+  /* Brand: deep teal, with a dark "ink" for the Admin sidebar and course headers */
+  --color-brand: #0b6a60;
+  --color-brand-hover: #08534b;
   --color-on-brand: #ffffff;
-  --color-brand-subtle: #e3efec;
+  --color-brand-subtle: #e1f0ec;
+  --color-ink: #0f2420;
+  --color-ink-raised: #1a3631;
+  --color-on-ink: #ffffff;
+  --color-on-ink-muted: #b9cbc6;
+  --color-ink-accent: #6fd4c0;
 
   /* Focus */
   --color-focus: #b5620f;
 
   /* Semantic */
-  --color-success: #2c6a3a;
-  --color-success-subtle: #e6f1e8;
-  --color-warning: #8a5300;
-  --color-warning-subtle: #f8eedc;
-  --color-danger: #a6302b;
-  --color-danger-hover: #8a2723;
-  --color-danger-subtle: #f8e5e3;
-  --color-info: #2b5880;
-  --color-info-subtle: #e4edf5;
+  --color-success: #276636;
+  --color-success-subtle: #e4f1e7;
+  --color-warning: #875200;
+  --color-warning-subtle: #f8eedb;
+  --color-danger: #a42f2a;
+  --color-danger-hover: #882622;
+  --color-danger-subtle: #f8e4e2;
+  --color-info: #285680;
+  --color-info-subtle: #e3ecf5;
+
+  /* Charts: series are told apart by pattern and label as well as colour */
+  --color-chart-pre: #64737b;
+  --color-chart-post: #0b6a60;
+  --color-chart-track: #e4e8e4;
+  --color-chart-3: #a8621a;
+
+  /* Course covers: solid, muted tones picked from the course code */
+  --cover-1: #0f2420;
+  --cover-2: #0b6a60;
+  --cover-3: #3c4a5c;
+  --cover-4: #5b4a2e;
+  --cover-5: #4a5a32;
+  --cover-6: #6a3a33;
 
   /* Typography */
   --font-sans: 'IBM Plex Sans', system-ui, sans-serif;
-  --font-serif: 'IBM Plex Serif', Georgia, serif;
-  --text-display: 2rem; /* 32px */
-  --text-title: 1.5rem; /* 24px */
+  --text-display: 2.25rem; /* 36px */
+  --text-title: 1.625rem; /* 26px */
   --text-section: 1.25rem; /* 20px */
   --text-body: 1rem; /* 16px */
   --text-label: 0.875rem; /* 14px */
   --text-caption: 0.75rem; /* 12px */
-  --leading-tight: 1.25;
+  --text-figure: 1.75rem; /* 28px, metric values */
+  --leading-tight: 1.2;
   --leading-body: 1.5;
+  --tracking-tight: -0.015em;
   --weight-regular: 400;
   --weight-medium: 500;
   --weight-semibold: 600;
+  --weight-bold: 700;
 
   /* Spacing (4px base) */
   --space-1: 0.25rem;
   --space-2: 0.5rem;
   --space-3: 0.75rem;
   --space-4: 1rem;
+  --space-5: 1.25rem;
   --space-6: 1.5rem;
   --space-8: 2rem;
+  --space-10: 2.5rem;
   --space-12: 3rem;
   --space-16: 4rem;
 
-  /* Shape and motion */
-  --radius-control: 6px;
-  --radius-panel: 6px;
+  /* Shape and elevation */
+  --radius-control: 8px;
+  --radius-panel: 12px;
+  --radius-pill: 999px;
   --border-width: 1px;
+  --shadow-sm: 0 1px 2px rgb(20 26 23 / 6%), 0 1px 3px rgb(20 26 23 / 4%);
+  --shadow-md: 0 4px 12px rgb(20 26 23 / 8%), 0 1px 3px rgb(20 26 23 / 6%);
+  --shadow-lg: 0 16px 40px rgb(20 26 23 / 18%);
   --focus-ring: 0 0 0 2px var(--color-surface), 0 0 0 4px var(--color-focus);
+
+  /* Motion */
   --duration-fast: 120ms;
+  --duration-medium: 240ms;
+  --duration-slow: 600ms;
   --easing-standard: cubic-bezier(0.2, 0, 0, 1);
+  --easing-emphasised: cubic-bezier(0.16, 1, 0.3, 1);
 
   /* Layout */
-  --content-max-width: 72rem;
+  --content-max-width: 76rem;
   --measure: 65ch;
+  --sidebar-width: 16rem;
 }
 
 @media (prefers-reduced-motion: reduce) {
   :root {
     --duration-fast: 0ms;
+    --duration-medium: 0ms;
+    --duration-slow: 0ms;
   }
 }

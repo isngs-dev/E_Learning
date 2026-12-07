@@ -99,6 +99,69 @@ The first E2E run had 11 failures, all fixed and re-run:
 
 Sprint 11 is closed. `Sprints.md` has no Sprint 12: the next sprint needs your scope. Staging and production remain blocked on D-28 and D-29, staging UAT and explicit deployment approval.
 
+## After Sprint 11: modern UI redesign (2026-12-07, in progress)
+
+Branch `redesign/modern-ui` off `main`. **Not committed.** Requested by you: a modern, polished look with charts on the analytics screens and tasteful animation, inside the `CLAUDE.md` design bans. No API, contract or data change; no new metric.
+
+- **Design system:** new tokens (teal brand, dark "ink" for the Admin sidebar, course header and sign-in column, chart and cover tones, shadows, motion). IBM Plex Sans 400–700 only; `@fontsource/ibm-plex-serif` removed. Restyled buttons, fields, banners, status labels, tables, dialogs and menus. Documented in `Design_System.md` §10.
+- **Shells:** Admin ink sidebar with group headings and the wordmark on the same column; Learner top bar with underlined tabs; sticky from tablet up. Public pages get an ink column beside the form on wide screens.
+- **Learner pages:** course cards with a solid cover (tone from the course code) in a grid; course page with an ink header, progress ring, sticky status column and numbered module panels.
+- **Charts:** `design-system/components/Charts.tsx`, HTML and CSS only (no dependency). Admin dashboard, course and learner performance, and the learner's own results. Each chart is a captioned figure beside the existing table (the text alternative); patterns and printed values, not colour alone.
+- **Motion:** page and section entrances, bar and ring fills, hover and press states, dialog and menu entrances; all off under `prefers-reduced-motion`.
+- **Tests:** the shared axe helper (`e2e/fixtures.ts`) now waits for running animations before measuring contrast. No selector changes were needed.
+- **Contrast:** `check-contrast.mjs` now also reads cover tokens and checks 21 more pairs (ink, charts, covers): 56 pairs.
+
+| Command (2026-12-07, local) | Result |
+| --- | --- |
+| `npm run format:check` | PASS |
+| `npm run lint` | PASS (0 warnings) |
+| `npm run typecheck` | PASS |
+| `npm run check:contrast` | PASS: 56/56 |
+| `npm test` (unit) | PASS: 141/141 |
+| `npm run test:integration` | PASS: 109/109 |
+| `npm run build` | PASS (Vite warns that one chunk is over 500 kB) |
+| `npm run test:e2e` (3 viewports) | PASS on the second full run: 104 passed, 5 skipped (keyboard journeys on mobile, as before). The first run had one 30 s timeout at the last step of the desktop password-reset test; `auth.spec.ts` then passed alone (27 passed, 1 skipped) and the full re-run passed. After the screenshot fixes, a third full run: 104 passed, 5 skipped |
+
+- **Files:** `apps/web/src/design-system/` (tokens, base, components, new `Charts.tsx`/`.module.css`), `app/Shell*`, `AdminShell.tsx`, `PublicLayout*`, `main.tsx`, `features/learning/*` (new `CourseCover.tsx`), `features/performance/*`, `features/auth/AuthPage.module.css`, feature CSS modules (shadows, heading weight), `e2e/fixtures.ts`, `infra/scripts/check-contrast.mjs`, `apps/web/package.json`, `package-lock.json`, `Design_System.md`.
+- **Screenshots (browser pane, dev stack, 2026-12-07):** you signed in as Aisha Khan, then as Admin. Reviewed at 1280, 1024, 768 and 375 px: My courses, catalogue, course page with results charts, a finished assessment, notifications; Admin dashboard, courses, course editor, course performance, Ben Ortiz's performance with the approved AI analysis, mobile menu. No horizontal scroll at any size checked.
+- **Fixed from the screenshots:** table captions left-aligned; learner top bar fits one row at 768 and 1024 px; charts go two-up by available width; chart cards align to the top; metric tiles 3 by 2 with 28 px figures; sortable column headings match the others; a chart title that repeated its section heading renamed; `scroll-padding-top` under the sticky bar.
+- **Note:** opening Notifications as Aisha marked her batch notice read (normal behaviour).
+- **Open:** The certificate "Download" cause is still unknown (React Router does not intercept plain links; the PDF is sent as an attachment).
+
+## After Sprint 11: demo video courses and an unenrolled learner (2026-12-07)
+
+Requested by you. Development data only; **not committed**.
+
+- New dev-only CLI `apps/api/src/cli/seed-demo-courses.ts` (`npm run demo:seed -w @elearning/api`). It uses the existing course and upload services, so every video goes through quarantine, the signature check and the scan in the worker before the course is published. Audit rows carry request id `cli:seed-demo-courses`, attributed to the first active Admin.
+- Added to `elearning_dev`: `AI-201`, `SEC-110`, `DATA-150`, `CLOUD-120` and `ESG-130`, each published with 6 modules × 3 topics and one required WebM lesson video per topic (90 videos).
+- Assessments (added on request the same day): per course, 6 learning objectives (one per module) and 14 published assessments: course pre/post (6 questions, 20 min) and module pre/post for each module (3 questions, 10 min). Single-choice and true/false only (auto-graded); pass mark 70%; post-assessments use same-question pairing, copied from the published pre-assessment. No benchmarks were added.
+- Learners: Maya Fernandes, the first seeded learner, had self-enrolled in `SEC-110` and `DATA-150` during testing. You asked for her to be deleted. A hard delete would also remove her audit-log rows. The tool's permission check blocked it at first; when you confirmed it, the database refused, because the runtime role cannot delete from `audit_events` (append-only by design). She stays **deactivated** (cannot sign in, history kept). New learner Daniel Mensah (active, no enrolments); his password is in `.env.demo`, which no longer has Maya's lines.
+- Documented in `docs/DEMO_GUIDE.md` Part 2.
+
+## After Sprint 11: AI marks written answers, final (2026-12-07)
+
+Requested by the product owner after the risks were explained. **D-49** (`docs/DECISION_REGISTER.md`); `CLAUDE.md` section 4, `Guardrails.md` section 4 and ADR 0007 updated. Built on branch `redesign/modern-ui` (uncommitted).
+
+- **What:** a worker sweep (`ai.grade-written-answers`, every minute) marks each written answer of an attempt waiting for grading against its rubric. The marks are stored as `AI` grades through the attempts service (`applyAiGrades`), and the result is calculated, released and certificates issued exactly as for a manual grade. Admins see "Marked by AI against the rubric (final)" and the AI's comment on the attempt.
+- **Fallback:** one try per attempt (`ai_gradings`). If AI is off, over budget, unreachable, refuses or gives a mark outside 0 to the maximum, the attempt stays in the Grading queue for an Admin.
+- **Data sent:** question, rubric, maximum marks and the learner's answer, escaped inside `<marking_data>`. No name, email or other answers. Costs count against the same monthly AI budget.
+- **Accepted risks:** marking mistakes and manipulation attempts in learner text reach results and certificates unreviewed; grades are append-only, so a wrong AI mark cannot be edited (an Admin can grant another attempt).
+- **Migration:** `0014_ai_grading.sql` (additive: `grade_method` gains `AI`, new table `ai_gradings`, new queue). Applied to the test database and your dev database.
+- **Tests (local):** `npm run typecheck` passed; ESLint and Prettier clean on changed files; unit 144/144 (marking reply parsing and prompt escaping); integration 112/112 (AI marking applied and released; switched off; out of range, refused and unreachable each leave the attempt to an Admin; one try per attempt); production build passed; Playwright `assessments.spec.ts` and `attempts.spec.ts` on `desktop` 9/9. Full E2E across all projects not rerun.
+- **Live check (dev):** Chen Li's "Responding to a fire: check" written answer was marked 2/5 by the worker about a minute after it reloaded ($0.0004). Result 5/8 (62.5%), passed and released.
+
+## After Sprint 11: AI course summary and next-course suggestions on completion (2026-12-07)
+
+Requested by the product owner, built on branch `redesign/modern-ui` (uncommitted). **D-05 revised** (`docs/DECISION_REGISTER.md`, ADR 0007).
+
+- **What:** when a learner's course post-assessment is graded and released (pass or fail), a worker sweep (`ai.queue-course-completions`, every minute) creates one AI analysis for that attempt. When it is ready it is shown on the learner's course page as "Your course summary", without Admin review, labelled as AI-written and unchecked. It compares starting and final results and suggests up to 3 next courses from the published catalogue, with a reason and a link to the course's catalogue card. Admin-requested analyses still wait for review.
+- **Safeguards:** the model gets only published courses the learner has not joined (code, title, summary; at most 30). The server keeps only codes it sent, and shows a suggestion only while that course is published and not yet joined. The sweep does nothing while AI is off or over budget, and only covers results released in the last 7 days. Prompt version `v2`.
+- **Accepted risk:** without Admin review, an unsuitable or answer-revealing sentence could reach a learner. The prompt rules, strict schema and plain-text rendering remain.
+- **Migration:** `0013_ai_course_completion.sql` (additive: `ai_analyses.trigger_attempt_id`, unique index, new queue). Applied to the test database and your dev database.
+- **Files:** `packages/contracts/src/ai.ts`; `apps/api/src/db/schema/ai.ts`, `apps/api/drizzle/0013_*`, `apps/api/src/jobs/queues.ts`, `apps/api/src/worker.ts`, `apps/api/src/modules/ai/{rules,service}.ts`; tests `apps/api/src/modules/ai/rules.test.ts`, `apps/api/test/attempts.test.ts`; web `features/performance/{InsightView,AiAnalysisSection}.tsx`, `features/learning/{LearnerCoursePage,CataloguePage}.tsx`.
+- **Tests (2026-12-07, local):** `npm run typecheck` passed; ESLint and Prettier clean on changed files; unit 142/142; integration 110/110 (includes the new course-completion test); production build passed; Playwright `attempts.spec.ts` on `desktop` 6/6. Full E2E across all projects not rerun for this change.
+- **Live check (dev):** the sweep produced summaries for Aisha, Ben and Chen (FS-101) in about a minute, $0.0034 in total. Aisha and Ben were suggested SEC-110.
+
 ## After Sprint 10: AI suggestions switched on locally (2026-12-05)
 
 - The Sprint 7 AI analysis needed no code change. The request shape (`claude-haiku-5-5`, structured output, medium effort, refusal handling) matches the current API.

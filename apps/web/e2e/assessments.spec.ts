@@ -118,7 +118,7 @@ test.describe('assessment authoring', () => {
     // Descriptive, graded by an Admin
     await page.getByRole('button', { name: 'Add question' }).click();
     dialog = page.getByRole('dialog', { name: 'Add a question' });
-    await choose(page, dialog, /Format/, 'Descriptive (graded by an Admin)');
+    await choose(page, dialog, /Format/, 'Descriptive (marked by AI)');
     await dialog.getByLabel('Question', { exact: true }).fill('Describe your nearest exit route.');
     await dialog.getByLabel('Rubric').fill('Names both exits and the assembly point.');
     await dialog.getByLabel('Marks').fill('4');

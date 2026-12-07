@@ -363,7 +363,8 @@ export function AssessmentBuilderPage() {
         </dl>
         <p className={styles.meta}>
           Each version keeps the rules it was published with. A blank descriptive answer scores 0;
-          other descriptive answers are graded by an Admin.
+          other descriptive answers are marked by AI against the rubric, and that mark is final. If
+          AI is unavailable, an Admin grades them.
         </p>
       </section>
 

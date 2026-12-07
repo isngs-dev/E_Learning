@@ -3,6 +3,13 @@ import { useQuery } from '@tanstack/react-query';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { Banner } from '../../design-system/components/Banner.tsx';
 import { Button } from '../../design-system/components/Button.tsx';
+import {
+  ChangeChart,
+  ChartGrid,
+  ComparisonChart,
+  RatioChart,
+  toNumber,
+} from '../../design-system/components/Charts.tsx';
 import list from '../../design-system/components/ListPage.module.css';
 import { PageHeader } from '../../design-system/components/PageHeader.tsx';
 import { Select } from '../../design-system/components/Select.tsx';
@@ -87,33 +94,33 @@ export function CoursePerformancePage() {
       </search>
 
       <section aria-labelledby="summary-heading" className={styles.section}>
-        <h2 id="summary-heading" className={editor.sectionTitle}>
+        <h2 id="summary-heading" className={styles.sectionTitle}>
           Summary
         </h2>
         <dl className={styles.figures}>
           <div>
             <dt>Learners</dt>
-            <dd>{summary.learners}</dd>
+            <dd className={styles.figure}>{summary.learners}</dd>
           </div>
           <div>
             <dt>Average progress</dt>
-            <dd>{orDash(summary.averageProgress)}</dd>
+            <dd className={styles.figure}>{orDash(summary.averageProgress)}</dd>
           </div>
           <div>
             <dt>Average course pre-assessment</dt>
-            <dd>{orDash(summary.averagePre)}</dd>
+            <dd className={styles.figure}>{orDash(summary.averagePre)}</dd>
           </div>
           <div>
             <dt>Average course post-assessment</dt>
-            <dd>{orDash(summary.averagePost)}</dd>
+            <dd className={styles.figure}>{orDash(summary.averagePost)}</dd>
           </div>
           <div>
             <dt>Average change</dt>
-            <dd>{pointsText(summary.averageChange)}</dd>
+            <dd className={styles.figure}>{pointsText(summary.averageChange)}</dd>
           </div>
           <div>
             <dt>Passed the course post-assessment</dt>
-            <dd>
+            <dd className={styles.figure}>
               {summary.postResults === 0
                 ? '—'
                 : `${String(summary.postPassed)} of ${String(summary.postResults)} with a result`}
@@ -122,9 +129,52 @@ export function CoursePerformancePage() {
         </dl>
       </section>
 
+      {data.rows.length > 0 && (
+        <section aria-labelledby="charts-heading" className={styles.section}>
+          <h2 id="charts-heading" className={styles.sectionTitle}>
+            Results at a glance
+          </h2>
+          <ChartGrid>
+            <ComparisonChart
+              title="Course pre- and post-assessment by learner"
+              note="The Learners table below has the figures."
+              rows={data.rows.map((r) => ({
+                key: r.enrolmentId,
+                label: r.learner.name,
+                pre: toNumber(r.pre),
+                post: toNumber(r.post),
+              }))}
+            />
+            <ChangeChart
+              title="Learning gain by learner"
+              note="Change from pre to post, in percentage points."
+              rows={data.rows.map((r) => ({
+                key: r.enrolmentId,
+                label: r.learner.name,
+                change: toNumber(r.change),
+              }))}
+            />
+            {data.benchmarks.length > 0 && (
+              <RatioChart
+                title="Benchmark and KRA attainment"
+                note="Learners who met each benchmark, of those measured. The Benchmarks table below has the rules."
+                unit="met"
+                rows={data.benchmarks.map((b) => ({
+                  key: b.benchmarkId,
+                  label: b.isKra ? `${b.name} (KRA)` : b.name,
+                  value: b.met,
+                  total: b.measured,
+                  emptyText: 'Not measured yet',
+                }))}
+              />
+            )}
+          </ChartGrid>
+        </section>
+      )}
+
       {data.benchmarks.length > 0 && (
         <section aria-labelledby="benchmarks-heading" className={styles.section}>
-          <h2 id="benchmarks-heading" className={editor.sectionTitle}>
+          <h2 id="benchmarks-heading" className={styles.sectionTitle}>
             Benchmarks and KRAs
           </h2>
           <div
@@ -164,7 +214,7 @@ export function CoursePerformancePage() {
       )}
 
       <section aria-labelledby="learners-heading" className={styles.section}>
-        <h2 id="learners-heading" className={editor.sectionTitle}>
+        <h2 id="learners-heading" className={styles.sectionTitle}>
           Learners
         </h2>
         {data.rows.length === 0 ? (

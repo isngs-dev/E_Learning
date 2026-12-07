@@ -30,7 +30,9 @@ const day = (iso: string | null) => (iso === null ? '' : dateFormat.format(new D
 
 function Details({ analysis }: { analysis: AiAnalysis }) {
   const parts = [
-    `Requested ${analysis.requestedBy === null ? '' : `by ${analysis.requestedBy} `}on ${day(analysis.requestedAt)}`,
+    analysis.automatic
+      ? `Generated automatically when the learner finished the course, on ${day(analysis.requestedAt)}`
+      : `Requested ${analysis.requestedBy === null ? '' : `by ${analysis.requestedBy} `}on ${day(analysis.requestedAt)}`,
     ...(analysis.model === null ? [] : [analysis.model]),
     ...(analysis.costUsd === '0.0000' ? [] : [`estimated cost $${analysis.costUsd}`]),
   ];
@@ -183,7 +185,11 @@ export function AiAnalysisSection({
             )}
             {(latest.status === 'APPROVED' || latest.status === 'REJECTED') && (
               <p className={styles.note}>
-                {latest.status === 'APPROVED' ? 'Approved' : 'Rejected'}
+                {latest.automatic
+                  ? 'Shown to the learner without review'
+                  : latest.status === 'APPROVED'
+                    ? 'Approved'
+                    : 'Rejected'}
                 {latest.reviewedBy === null ? '' : ` by ${latest.reviewedBy}`} on{' '}
                 {day(latest.reviewedAt)}.{' '}
                 {latest.status === 'APPROVED'

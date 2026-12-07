@@ -22,7 +22,8 @@ import { users } from './identity.ts';
 import { createdAt, primaryId, updatedAt } from './types.ts';
 
 export const attemptStatus = pgEnum('attempt_status', ['IN_PROGRESS', 'PENDING_REVIEW', 'GRADED']);
-export const gradeMethod = pgEnum('grade_method', ['AUTO', 'MANUAL']);
+/** AI: a written answer marked by the AI against its rubric, final without review (D-49). */
+export const gradeMethod = pgEnum('grade_method', ['AUTO', 'MANUAL', 'AI']);
 
 /**
  * One learner's attempt at an assessment, fixed to the version it started on. The

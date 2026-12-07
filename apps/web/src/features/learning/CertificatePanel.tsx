@@ -18,7 +18,7 @@ export function CertificatePanel({
     if (!awardsCertificate) return null;
     return (
       <section className={styles.panel} aria-labelledby="certificate-heading">
-        <h2 id="certificate-heading" className={styles.progressLabel}>
+        <h2 id="certificate-heading" className={styles.panelTitle}>
           Certificate
         </h2>
         <p className={styles.muted}>
@@ -30,7 +30,7 @@ export function CertificatePanel({
   }
   return (
     <section className={styles.panel} aria-labelledby="certificate-heading">
-      <h2 id="certificate-heading" className={styles.progressLabel}>
+      <h2 id="certificate-heading" className={styles.panelTitle}>
         Certificate{' '}
         <StatusLabel tone={certificate.status === 'ISSUED' ? 'success' : 'neutral'}>
           {certificate.status === 'ISSUED' ? 'Issued' : 'Revoked'}
