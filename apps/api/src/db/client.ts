@@ -2,6 +2,7 @@ import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
 import pg from 'pg';
 import type { Logger } from 'pino';
 import * as schema from './schema/index.ts';
+import { connectionOptions } from './tls.ts';
 
 export interface DatabaseOptions {
   url: string;
@@ -28,7 +29,7 @@ const PING_TIMEOUT_MS = 2_000;
 
 export function createDatabase({ url, poolMax, applicationName, logger }: DatabaseOptions) {
   const pool = new pg.Pool({
-    connectionString: url,
+    ...connectionOptions(url),
     max: poolMax,
     connectionTimeoutMillis: 5_000,
     idleTimeoutMillis: 30_000,

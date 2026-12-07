@@ -1,0 +1,84 @@
+# DRAFT App Platform spec. Not applied. See docs/ops/DEPLOYMENT.md, part B.
+# Placeholders: region (D-28), instance sizes (D-29), repo branch, domain.
+# List valid sizes with: doctl apps tier instance-size list
+# Validate with:         doctl apps spec validate infra/digitalocean/app.draft.yaml
+name: elearning
+region: fra # PLACEHOLDER (D-28). Same region as the database and the Spaces bucket.
+
+domains:
+  - domain: learning.example.com # PLACEHOLDER
+    type: PRIMARY
+
+envs: # shared by every component
+  - { key: NODE_ENV, value: production, scope: RUN_TIME }
+  - { key: LOG_LEVEL, value: info, scope: RUN_TIME }
+  - { key: PUBLIC_ORIGIN, value: https://learning.example.com, scope: RUN_TIME } # PLACEHOLDER
+  - { key: STORAGE_ENDPOINT, value: https://fra1.digitaloceanspaces.com, scope: RUN_TIME } # PLACEHOLDER
+  - { key: STORAGE_REGION, value: us-east-1, scope: RUN_TIME }
+  - { key: STORAGE_BUCKET, value: elearning-production, scope: RUN_TIME } # PLACEHOLDER
+  - { key: AI_ENABLED, value: 'false', scope: RUN_TIME }
+  - { key: AI_MONTHLY_BUDGET_USD, value: '50', scope: RUN_TIME }
+  # Secrets: set the values in the control panel (Settings > App-Level Environment Variables, Encrypt).
+  - { key: DATABASE_URL, type: SECRET, scope: RUN_TIME } # runtime role
+  - { key: DATABASE_CA_CERT, type: SECRET, scope: RUN_TIME } # cluster CA (PEM), see the guide B2.5
+  - { key: STORAGE_ACCESS_KEY_ID, type: SECRET, scope: RUN_TIME }
+  - { key: STORAGE_SECRET_ACCESS_KEY, type: SECRET, scope: RUN_TIME }
+
+services:
+  - name: web
+    github: { repo: isngs-dev/E_Learning, branch: main, deploy_on_push: false }
+    dockerfile_path: infra/docker/Dockerfile
+    http_port: 10000
+    instance_count: 1
+    instance_size_slug: apps-s-1vcpu-1gb # PLACEHOLDER (D-29)
+    health_check: { http_path: /health/ready }
+    routes: [{ path: / }]
+    envs:
+      - { key: TRUST_PROXY, value: 'true', scope: RUN_TIME }
+      - { key: WEB_CONCURRENCY, value: '1', scope: RUN_TIME }
+      - { key: ADMIN_MFA_REQUIRED, value: 'false', scope: RUN_TIME } # decide before go-live (D-35)
+      - { key: AUTH_SECRET, type: SECRET, scope: RUN_TIME }
+      # - { key: CERTIFICATE_ISSUER_NAME, value: '...', scope: RUN_TIME } # D-24
+
+  - name: clamav # private: internal port only, no route (D-37)
+    image: { registry_type: DOCKER_HUB, registry: clamav, repository: clamav, tag: '1.5' }
+    internal_ports: [3310]
+    instance_count: 1
+    instance_size_slug: apps-s-1vcpu-2gb # PLACEHOLDER: clamd needs about 1.5-2 GB
+    envs:
+      - { key: CLAMD_CONF_StreamMaxLength, value: 2047M, scope: RUN_TIME }
+      - { key: CLAMD_CONF_MaxFileSize, value: 2047M, scope: RUN_TIME }
+      - { key: CLAMD_CONF_MaxScanSize, value: 2047M, scope: RUN_TIME }
+      - { key: CLAMD_CONF_AlertExceedsMax, value: 'yes', scope: RUN_TIME }
+      - { key: CLAMD_CONF_ConcurrentDatabaseReload, value: 'no', scope: RUN_TIME }
+
+workers:
+  - name: worker
+    github: { repo: isngs-dev/E_Learning, branch: main, deploy_on_push: false }
+    dockerfile_path: infra/docker/Dockerfile
+    run_command: node apps/api/dist/worker.js
+    instance_count: 1
+    instance_size_slug: apps-s-1vcpu-1gb # PLACEHOLDER (D-29)
+    envs:
+      - { key: MALWARE_SCAN, value: clamav, scope: RUN_TIME }
+      - { key: CLAMAV_HOST, value: '${clamav.PRIVATE_DOMAIN}', scope: RUN_TIME }
+      - { key: CLAMAV_PORT, value: '3310', scope: RUN_TIME }
+      - { key: SMTP_HOST, value: smtp.sendgrid.net, scope: RUN_TIME }
+      - { key: SMTP_PORT, value: '587', scope: RUN_TIME }
+      - { key: SMTP_SECURE, value: 'false', scope: RUN_TIME }
+      - { key: SMTP_USER, value: apikey, scope: RUN_TIME }
+      - { key: EMAIL_FROM, value: 'E-Learning <no-reply@example.com>', scope: RUN_TIME } # PLACEHOLDER
+      - { key: AI_MODEL, value: claude-haiku-5-5, scope: RUN_TIME }
+      - { key: SMTP_PASSWORD, type: SECRET, scope: RUN_TIME }
+      - { key: ANTHROPIC_API_KEY, type: SECRET, scope: RUN_TIME } # only once D-19 is approved
+
+jobs:
+  - name: migrate # runs before every deploy; a failure stops the deploy
+    kind: PRE_DEPLOY
+    github: { repo: isngs-dev/E_Learning, branch: main, deploy_on_push: false }
+    dockerfile_path: infra/docker/Dockerfile
+    run_command: node apps/api/dist/db/migrate.js
+    instance_size_slug: apps-s-1vcpu-1gb
+    envs:
+      - { key: DATABASE_MIGRATOR_URL, type: SECRET, scope: RUN_TIME } # doadmin
+      - { key: DATABASE_RUNTIME_ROLE, value: app_runtime, scope: RUN_TIME }

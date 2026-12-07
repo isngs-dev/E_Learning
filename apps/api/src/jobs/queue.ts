@@ -1,6 +1,7 @@
 import { PgBoss } from 'pg-boss';
 import type { SqlExecutor } from '../db/client.ts';
 import { JOB_SCHEMA } from '../db/migrate.ts';
+import { connectionOptions } from '../db/tls.ts';
 
 /** Enqueues background jobs. Pass `tx` to enqueue atomically with a database transaction. */
 export interface JobQueue {
@@ -14,7 +15,7 @@ export async function startJobQueue(
   onError: (err: Error) => void,
 ): Promise<JobQueue> {
   const boss = new PgBoss({
-    connectionString,
+    ...connectionOptions(connectionString),
     schema: JOB_SCHEMA,
     application_name: 'elearning-api-jobs',
     max: 2,

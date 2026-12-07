@@ -7,6 +7,7 @@ import { pino, type Logger } from 'pino';
 import { z } from 'zod';
 import { QUEUE_OPTIONS } from '../jobs/queues.ts';
 import { loggerOptions } from '../lib/logger.ts';
+import { connectionOptions } from './tls.ts';
 
 /** Same relative location from src/db and dist/db. */
 const MIGRATIONS_FOLDER = fileURLToPath(new URL('../../drizzle', import.meta.url));
@@ -33,7 +34,7 @@ export async function runMigrations({ migratorUrl, runtimeRole, logger }: Migrat
     throw new Error('DATABASE_RUNTIME_ROLE is not a valid role name');
   }
   const role = runtimeRole === undefined ? undefined : `"${runtimeRole}"`;
-  const pool = new pg.Pool({ connectionString: migratorUrl, max: 1 });
+  const pool = new pg.Pool({ ...connectionOptions(migratorUrl), max: 1 });
   try {
     if (role) {
       await pool.query(`
@@ -49,7 +50,7 @@ export async function runMigrations({ migratorUrl, runtimeRole, logger }: Migrat
     logger.info('schema migrations applied');
 
     const boss = new PgBoss({
-      connectionString: migratorUrl,
+      ...connectionOptions(migratorUrl),
       schema: JOB_SCHEMA,
       migrate: true,
       createSchema: true,

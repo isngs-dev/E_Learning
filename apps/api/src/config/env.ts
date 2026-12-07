@@ -12,6 +12,13 @@ const BaseSchema = z.object({
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
   DATABASE_URL: postgresUrl,
   DATABASE_POOL_MAX: z.coerce.number().int().min(1).max(100).default(10),
+  /** PEM CA certificate to verify the database server against (e.g. DigitalOcean). See db/tls.ts. */
+  DATABASE_CA_CERT: z
+    .string()
+    .refine((value) => value.trim() === '' || value.includes('-----BEGIN CERTIFICATE-----'), {
+      error: 'must be a PEM certificate',
+    })
+    .optional(),
   /** Origin users load the app from, e.g. https://learning.example.com. Used for links and CSRF. */
   PUBLIC_ORIGIN: z.url({ protocol: /^https?$/ }).transform((value) => new URL(value).origin),
   /** S3-compatible private storage: DigitalOcean Spaces hosted, an emulator locally (ADR 0005). */

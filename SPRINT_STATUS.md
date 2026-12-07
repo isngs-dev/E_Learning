@@ -138,6 +138,20 @@ Requested by you. Development data only; **not committed**.
 - Learners: Maya Fernandes, the first seeded learner, had self-enrolled in `SEC-110` and `DATA-150` during testing. You asked for her to be deleted. A hard delete would also remove her audit-log rows. The tool's permission check blocked it at first; when you confirmed it, the database refused, because the runtime role cannot delete from `audit_events` (append-only by design). She stays **deactivated** (cannot sign in, history kept). New learner Daniel Mensah (active, no enrolments); his password is in `.env.demo`, which no longer has Maya's lines.
 - Documented in `docs/DEMO_GUIDE.md` Part 2.
 
+## After Sprint 11: deployment guide and verified database TLS (2026-12-07)
+
+Requested by the product owner. Nothing deployed; the deployment gate (CLAUDE.md section 8) still applies.
+
+- **Guide:** `docs/ops/DEPLOYMENT.md`, covering Render (part A, from `infra/render/render.draft.yaml`) and DigitalOcean only (part B, from the new draft `infra/digitalocean/app.draft.yaml`). Neither has been run on the platform.
+- **`DATABASE_CA_CERT`:** an optional PEM CA certificate. When it is set, every database connection (app, worker, job queue, migrations) verifies the server's certificate and host name against it, and any `sslmode` in the URL is ignored. Needed for DigitalOcean Managed PostgreSQL, whose private CA the driver otherwise rejects. One helper: `apps/api/src/db/tls.ts`. Without the setting, behaviour is unchanged.
+- **Tests:** unit 148/148 (new helper and config tests). A manual check against a throwaway TLS Postgres 18 signed by a test CA:
+  - no CA: refused
+  - CA with matching host: connected over TLS 1.3
+  - CA stored on one line with `\n`: connected
+  - host not in the certificate: refused
+
+  Also: integration 112/112; `npm run lint`, `npm run typecheck`, `npm run build` and `npm run format:check` passed. E2E was not rerun: connection setup is unchanged when the setting is absent, as it is in E2E.
+
 ## After Sprint 11: AI marks written answers, final (2026-12-07)
 
 Requested by the product owner after the risks were explained. **D-49** (`docs/DECISION_REGISTER.md`); `CLAUDE.md` section 4, `Guardrails.md` section 4 and ADR 0007 updated. Built on branch `redesign/modern-ui` (uncommitted).

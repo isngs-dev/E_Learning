@@ -26,6 +26,14 @@ describe('loadConfig', () => {
     expect(config.WEB_DIST_DIR).toBeUndefined();
   });
 
+  it('accepts a PEM database CA certificate and rejects anything else', () => {
+    const pem = '-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----';
+    expect(loadConfig({ ...valid, DATABASE_CA_CERT: pem }).DATABASE_CA_CERT).toBe(pem);
+    expect(() => loadConfig({ ...valid, DATABASE_CA_CERT: 'not a cert' })).toThrow(
+      /DATABASE_CA_CERT/,
+    );
+  });
+
   it('coerces numeric and boolean values', () => {
     const config = loadConfig({ ...valid, PORT: '8080', TRUST_PROXY: 'true' });
     expect(config.PORT).toBe(8080);

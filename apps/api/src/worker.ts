@@ -3,6 +3,7 @@ import { pino } from 'pino';
 import { loadWorkerConfig } from './config/env.ts';
 import { createDatabase } from './db/client.ts';
 import { JOB_SCHEMA } from './db/migrate.ts';
+import { connectionOptions } from './db/tls.ts';
 import {
   type AiAnalyseJob,
   type NotifyBatchAddedJob,
@@ -40,7 +41,7 @@ const mailer = createMailer(config);
 const storage = createStorage(config);
 
 const boss = new PgBoss({
-  connectionString: config.DATABASE_URL,
+  ...connectionOptions(config.DATABASE_URL),
   schema: JOB_SCHEMA,
   application_name: 'elearning-worker-jobs',
   migrate: false,
