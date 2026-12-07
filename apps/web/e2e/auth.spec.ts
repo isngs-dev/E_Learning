@@ -95,7 +95,7 @@ test.describe('sign in', () => {
 test.describe('Admin two-step sign-in set-up (S9.1)', () => {
   test.use({ storageState: ADMIN_STATE });
 
-  test('a new Admin must set up an authenticator app before Admin screens', async ({
+  test('a new Admin is offered two-step sign-in, can skip it and set it up later', async ({
     page,
     browser,
   }, testInfo) => {
@@ -122,6 +122,17 @@ test.describe('Admin two-step sign-in set-up (S9.1)', () => {
     const heading = newAdmin.getByRole('heading', { level: 1, name: 'Set up two-step sign-in' });
     await expect(heading).toBeVisible();
     await expect(newAdmin.getByRole('navigation', { name: 'Main' })).toHaveCount(0);
+    await newAdmin.getByRole('button', { name: 'Not now' }).click();
+    await expect(newAdmin.getByRole('heading', { level: 1, name: 'Users' })).toBeVisible();
+
+    // Skipping lasts for the tab: a reload keeps the Admin screens.
+    await newAdmin.reload();
+    await expect(newAdmin.getByRole('heading', { level: 1, name: 'Users' })).toBeVisible();
+
+    await newAdmin.goto('/admin/account');
+    await expect(newAdmin.getByText('Off. Add a code')).toBeVisible();
+    await newAdmin.getByRole('button', { name: 'Set up two-step sign-in' }).click();
+    await expect(heading).toBeVisible();
     await newAdmin.getByLabel('Password', { exact: true }).fill(password);
     await newAdmin.getByRole('button', { name: 'Continue' }).click();
 
@@ -132,7 +143,7 @@ test.describe('Admin two-step sign-in set-up (S9.1)', () => {
     await expectNoAccessibilityViolations(newAdmin);
     await newAdmin.getByLabel('6-digit code').fill(totp(key));
     await newAdmin.getByRole('button', { name: 'Turn on two-step sign-in' }).click();
-    await expect(newAdmin.getByRole('heading', { level: 1, name: 'Users' })).toBeVisible();
+    await expect(newAdmin.getByText('On. Sign-in asks for a code')).toBeVisible();
     await context.close();
   });
 });

@@ -22,10 +22,10 @@ function keyOf(totpUri: string): string {
 }
 
 /**
- * D-35: shown in place of every Admin screen until the Admin has an authenticator app.
- * The server refuses Admin routes until then; this screen only explains and sets it up.
+ * D-35: sets up an authenticator app. When two-step sign-in is compulsory there is no
+ * `onSkip` and the server refuses Admin routes until it is done; otherwise "Not now" skips it.
  */
-export function TwoFactorSetup() {
+export function TwoFactorSetup({ onSkip }: { onSkip?: () => void }) {
   const queryClient = useQueryClient();
   const [setup, setSetup] = useState<TwoFactorSetupResponse | null>(null);
   const [copied, setCopied] = useState(false);
@@ -47,7 +47,11 @@ export function TwoFactorSetup() {
     <div className={cx(styles.page)}>
       <PageHeader
         title="Set up two-step sign-in"
-        description="Admin accounts need a code from an authenticator app as well as the password. Set it up once; after that, sign-in asks for the code."
+        description={
+          onSkip === undefined
+            ? 'Admin accounts need a code from an authenticator app as well as the password. Set it up once; after that, sign-in asks for the code.'
+            : 'Protect your Admin account with a code from an authenticator app as well as the password. Set it up once; after that, sign-in asks for the code. You can do this later from Account.'
+        }
       />
 
       {setup === null ? (
@@ -72,10 +76,15 @@ export function TwoFactorSetup() {
               isRequired
               revealable
             />
-            <div>
+            <div className={cx(styles.actions)}>
               <Button type="submit" isPending={start.isPending}>
                 {start.isPending ? 'Checking…' : 'Continue'}
               </Button>
+              {onSkip !== undefined && (
+                <Button variant="secondary" onPress={onSkip}>
+                  Not now
+                </Button>
+              )}
             </div>
           </Form>
         </section>
@@ -159,10 +168,15 @@ export function TwoFactorSetup() {
                 autoComplete="one-time-code"
                 isRequired
               />
-              <div>
+              <div className={cx(styles.actions)}>
                 <Button type="submit" isPending={confirm.isPending}>
                   {confirm.isPending ? 'Checking…' : 'Turn on two-step sign-in'}
                 </Button>
+                {onSkip !== undefined && (
+                  <Button variant="secondary" onPress={onSkip}>
+                    Not now
+                  </Button>
+                )}
               </div>
             </Form>
           </section>

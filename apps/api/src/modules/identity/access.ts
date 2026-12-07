@@ -33,6 +33,7 @@ export function currentUser(user: AuthContext['user'], adminMfaRequired: boolean
     email: user.email,
     role: user.role,
     mfaSetupRequired: mfaSetupRequired(user, adminMfaRequired),
+    twoFactorEnabled: user.twoFactorEnabled,
   };
 }
 

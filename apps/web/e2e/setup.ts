@@ -58,7 +58,7 @@ setup('reset data and bootstrap the first Admin', async () => {
 
   const signIn = await api.post('/api/v1/auth/sign-in', { data: { email, password } });
   if (signIn.status() !== 200) throw new Error(`Admin sign-in failed: ${String(signIn.status())}`);
-  // Production requires Admin two-step sign-in (D-35); the set-up screen has its own test.
+  // The shared Admin uses two-step sign-in (D-35); the set-up screen has its own test.
   const totpKey = await enrolAuthenticator(api, password);
   mkdirSync(dirname(ADMIN_STATE), { recursive: true });
   await api.storageState({ path: ADMIN_STATE });

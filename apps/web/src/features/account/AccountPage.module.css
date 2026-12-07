@@ -49,6 +49,12 @@
   gap: var(--space-4);
 }
 
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
 @media (min-width: 48rem) {
   .details > div {
     grid-template-columns: 12rem 1fr;

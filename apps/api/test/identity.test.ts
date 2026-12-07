@@ -174,6 +174,7 @@ describe('sign in and sign out (S1.2)', () => {
       email: admin.email,
       role: 'ADMIN',
       mfaSetupRequired: false,
+      twoFactorEnabled: false,
     });
     const cookie = res.cookies.find((c) => c.name === 'el.session');
     expect(cookie).toMatchObject({ httpOnly: true, sameSite: 'Lax', path: '/', maxAge: 3600 });

@@ -10,6 +10,7 @@ import { useCurrentUser } from '../auth/current-user.ts';
 import { NewPasswordFields } from '../auth/NewPasswordFields.tsx';
 import { ROLE_LABELS } from '../users/labels.ts';
 import styles from './AccountPage.module.css';
+import { TwoFactorSetup } from './TwoFactorSetup.tsx';
 import { cx } from '../../design-system/cx.ts';
 
 export function AccountPage() {
@@ -23,6 +24,18 @@ export function AccountPage() {
       setFormKey((key) => key + 1);
     },
   });
+
+  const [settingUp, setSettingUp] = useState(false);
+
+  if (settingUp && !user.twoFactorEnabled) {
+    return (
+      <TwoFactorSetup
+        onSkip={() => {
+          setSettingUp(false);
+        }}
+      />
+    );
+  }
 
   return (
     <div className={cx(styles.page)}>
@@ -89,6 +102,30 @@ export function AccountPage() {
           </div>
         </Form>
       </section>
+
+      {user.role === 'ADMIN' && (
+        <section aria-labelledby="two-step-heading" className={cx(styles.section)}>
+          <h2 id="two-step-heading" className={cx(styles.sectionTitle)}>
+            Two-step sign-in
+          </h2>
+          {user.twoFactorEnabled ? (
+            <p>On. Sign-in asks for a code from your authenticator app.</p>
+          ) : (
+            <>
+              <p>Off. Add a code from an authenticator app to protect your Admin account.</p>
+              <div>
+                <Button
+                  onPress={() => {
+                    setSettingUp(true);
+                  }}
+                >
+                  Set up two-step sign-in
+                </Button>
+              </div>
+            </>
+          )}
+        </section>
+      )}
     </div>
   );
 }

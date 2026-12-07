@@ -34,8 +34,8 @@ SSO can be added later through Better Auth plugins without changing the session 
 - **First Admin.** `admin:create` CLI (once per environment; refuses when an Admin who is not deactivated exists). It sends a normal invitation; no password is ever set, printed or seeded.
 - **Admin second factor (Sprint 9, D-35).** Better Auth's `twoFactor` plugin, TOTP only, through our own routes:
   - **Sign-in:** an Admin with an authenticator gets `{ twoFactorRequired: true }` and no session until `POST /api/v1/auth/two-factor` accepts a 6-digit code or a recovery code. Limits: 30 codes per IP per 15 minutes; 5 per password step; a 15-minute lock after 10 wrong codes in a row.
-  - **Set-up:** an Admin without one is refused on every `admin` route (`403 mfa-setup-required`) until set-up (`/api/v1/me/two-factor/setup` with the password, then `/confirm` with the first code).
-  - **Storage and switches:** keys and the 10 recovery codes are encrypted with `AUTH_SECRET`. Devices are never trusted. `ADMIN_MFA_REQUIRED` cannot be false in production.
+  - **Set-up:** optional by default (D-35 revised 2026-12-07): an Admin without one is offered set-up after sign-in, with "Not now", and can start it later from Account. With `ADMIN_MFA_REQUIRED=true`, such an Admin is refused on every `admin` route (`403 mfa-setup-required`) until set-up (`/api/v1/me/two-factor/setup` with the password, then `/confirm` with the first code).
+  - **Storage and switches:** keys and the 10 recovery codes are encrypted with `AUTH_SECRET`. Devices are never trusted. `ADMIN_MFA_REQUIRED` (default false) makes set-up compulsory.
   - **Recovery:** the operator reset is `admin:reset-mfa`, audited.
   - **Known limits:** a code can be reused within its ~90 s window; rotating `AUTH_SECRET` invalidates every authenticator.
 - **Open:** hashing session tokens at rest, role change (no role-change feature exists yet; when added it must revoke sessions).

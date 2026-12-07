@@ -40,10 +40,13 @@ const ApiSchema = BaseSchema.extend({
   AUTH_SECRET: z.string().min(32),
   /** Set to true when running behind a trusted reverse proxy (e.g. Render). */
   TRUST_PROXY: booleanString,
-  /** D-35: Admins must set up an authenticator app. Always on in production. */
+  /**
+   * D-35 (revised 2026-12-07): two-step sign-in is optional for Admins, who are offered it
+   * with "Not now". Set true to make it compulsory.
+   */
   ADMIN_MFA_REQUIRED: z
     .enum(['true', 'false'])
-    .default('true')
+    .default('false')
     .transform((value) => value === 'true'),
   /** Absolute path of the built web app. When set, the API serves it (same-origin deploy). */
   WEB_DIST_DIR: z.string().min(1).optional(),
@@ -115,13 +118,7 @@ function parse<T>(schema: z.ZodType<T>, env: NodeJS.ProcessEnv): T {
  * Error messages name the offending variables but never echo their values.
  */
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
-  return parse(
-    ApiSchema.refine(httpsInProduction, httpsMessage).refine(
-      (c) => c.NODE_ENV !== 'production' || c.ADMIN_MFA_REQUIRED,
-      { error: 'ADMIN_MFA_REQUIRED cannot be false in production' },
-    ),
-    env,
-  );
+  return parse(ApiSchema.refine(httpsInProduction, httpsMessage), env);
 }
 
 export function loadWorkerConfig(env: NodeJS.ProcessEnv = process.env): WorkerConfig {

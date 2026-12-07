@@ -71,9 +71,9 @@ services:
       # Each opens up to about 20 database connections; stay within the database plan's limit.
       - key: WEB_CONCURRENCY
         value: '1' # PLACEHOLDER — pending D-29
-      # D-35: Admins need an authenticator app. Startup refuses false in production.
+      # D-35 (revised): two-step sign-in is optional for Admins. 'true' makes it compulsory.
       - key: ADMIN_MFA_REQUIRED
-        value: 'true'
+        value: 'false'
       - key: DATABASE_URL
         fromDatabase:
           name: elearning-db

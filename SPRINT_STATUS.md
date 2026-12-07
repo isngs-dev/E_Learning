@@ -26,6 +26,14 @@
 - `AI_ENABLED=true` added to your local `.env`; your key stays there and out of git.
 - Staging and production keep AI off until your organisation accepts Anthropic's data-processing terms (D-19).
 
+## After Sprint 10: Admin two-step sign-in made optional (2026-12-07)
+
+- At your request, Admins are no longer forced to set up two-step sign-in. After sign-in, an Admin without it sees the set-up screen with **Not now**; it is offered again at the next sign-in, and **Account > Two-step sign-in** sets it up at any time.
+- `ADMIN_MFA_REQUIRED` now defaults to false and production no longer refuses false. Set it to true to make two-step compulsory again (D-35 revised).
+- Risk: an Admin account protected by a password alone. Recommended: decide before go-live whether production sets `ADMIN_MFA_REQUIRED=true`.
+- Files: `config/env.ts` and its test, `identity/access.ts`, contracts `auth.ts` (`twoFactorEnabled` on the current user), web `AdminShell.tsx`, `Shell.tsx`, `TwoFactorSetup.tsx`, `AccountPage.tsx` and its CSS, `e2e/auth.spec.ts`, `e2e/setup.ts`, `.env.example`, `render.draft.yaml`, D-35, ADR 0004, PRODUCTION_READINESS, TRACEABILITY.
+- Tests (2026-12-07): typecheck, lint and format PASS; unit 141/141; integration 99/99; build PASS; E2E `auth.spec.ts` 24 passed, 1 skipped (mobile keyboard, as before) at three viewports.
+
 ## Previous sprints
 
 - **Sprint 9: Hardening and production readiness.** CLOSED. Commit `321072c` on `main`, CI green (run 47513023400, 2026-12-05).

@@ -61,12 +61,10 @@ describe('loadConfig', () => {
     ).toBe('https://learn.example.com');
   });
 
-  it('requires Admin two-factor sign-in by default and always in production (D-35)', () => {
-    expect(loadConfig(valid).ADMIN_MFA_REQUIRED).toBe(true);
-    expect(loadConfig({ ...valid, ADMIN_MFA_REQUIRED: 'false' }).ADMIN_MFA_REQUIRED).toBe(false);
-    expect(() =>
-      loadConfig({ ...valid, NODE_ENV: 'production', ADMIN_MFA_REQUIRED: 'false' }),
-    ).toThrow(/ADMIN_MFA_REQUIRED/);
+  it('makes Admin two-step sign-in optional unless switched on (D-35 revised)', () => {
+    expect(loadConfig(valid).ADMIN_MFA_REQUIRED).toBe(false);
+    expect(loadConfig({ ...valid, NODE_ENV: 'production' }).ADMIN_MFA_REQUIRED).toBe(false);
+    expect(loadConfig({ ...valid, ADMIN_MFA_REQUIRED: 'true' }).ADMIN_MFA_REQUIRED).toBe(true);
   });
 
   it('rejects a short auth secret', () => {

@@ -35,6 +35,8 @@ function SignOutButton() {
     onSuccess: () => {
       queryClient.clear();
       queryClient.setQueryData(SESSION_KEY, null);
+      // Forgets "Not now" for two-step sign-in, so the next Admin to sign in is asked.
+      sessionStorage.clear();
       void navigate('/sign-in', { replace: true });
     },
   });

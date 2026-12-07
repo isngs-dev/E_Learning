@@ -32,6 +32,8 @@ export const CurrentUserSchema = z.object({
   role: RoleSchema,
   /** D-35: an Admin who must set up an authenticator app before using Admin screens. */
   mfaSetupRequired: z.boolean(),
+  /** Whether sign-in asks for an authenticator code. */
+  twoFactorEnabled: z.boolean(),
 });
 
 export const SessionResponseSchema = z.object({
