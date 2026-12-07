@@ -1,6 +1,6 @@
 # Sprint 11 plan: learner self-service
 
-Status: **IN PROGRESS** (branch `sprint-11/learner-self-service`, started 2026-12-07 after Sprint 10 closed and the optional two-step change passed CI on `main`, run 47762872852).
+Status: **CLOSED** 2026-12-07: commit `6607254` on `main`, CI green (run 47779396433). Branch `sprint-11/learner-self-service`, started 2026-12-07 after Sprint 10 closed and the optional two-step change passed CI on `main`, run 47762872852.
 
 ## 1. Goal
 

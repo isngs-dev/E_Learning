@@ -2,11 +2,11 @@
 
 ## Current sprint
 
-**Sprint 11: Learner self-service** (branch `sprint-11/learner-self-service`). Status: **BUILT AND TESTED LOCALLY, NOT YET COMMITTED.** Waiting for your review, then commit, push and CI.
+**Sprint 11: Learner self-service** (branch `sprint-11/learner-self-service`). Status: **CLOSED.** Commit `6607254` on `main`, CI green (run 47779396433, 2026-12-07).
 
 - **Plan, stories and acceptance criteria:** `docs/sprints/SPRINT_11_PLAN.md`.
 - **Decisions:** D-16 and D-26 revised, D-47 and D-48 added (`docs/DECISION_REGISTER.md`).
-- **Also in this working tree:** the QR code for authenticator set-up (below), not committed separately.
+- **Also in commit `6607254`:** the QR code for authenticator set-up (below).
 
 **The platform is still not ready for production.** It needs the hosting decisions (D-28, D-29), staging and staging UAT, and your explicit approval to deploy.
 
@@ -17,7 +17,7 @@
 | Every story's acceptance criteria tested    | Done: integration and E2E tests per story (below)         |
 | All release-blocking tests pass             | Done locally, 2026-12-07 (below)                          |
 | Migration additive and applied cleanly      | Done: `0012` on the test database and your dev database   |
-| CI green on the pushed branch               | Pending: not committed or pushed yet                      |
+| CI green on the pushed branch               | Done: run 47779396433 (lint, types, tests, build, E2E; secret scan; container image) |
 
 ## Stories
 
@@ -97,7 +97,7 @@ The first E2E run had 11 failures, all fixed and re-run:
 
 ## Next permitted step
 
-Review Sprint 11, then commit, push and confirm CI is green. After that the sprint can be closed. Staging and production remain blocked on D-28 and D-29, staging UAT and explicit deployment approval.
+Sprint 11 is closed. `Sprints.md` has no Sprint 12: the next sprint needs your scope. Staging and production remain blocked on D-28 and D-29, staging UAT and explicit deployment approval.
 
 ## After Sprint 10: AI suggestions switched on locally (2026-12-05)
 

@@ -146,7 +146,7 @@ Added 2026-12-05 at the product owner's request, after Sprint 9 measured a load 
 - All release-blocking tests pass.
 
 ## Sprint 11 — Learner self-service
-Added 2026-12-07 at the product owner's request. Plan: `docs/sprints/SPRINT_11_PLAN.md`.
+Added 2026-12-07 at the product owner's request. Plan: `docs/sprints/SPRINT_11_PLAN.md`. **Closed 2026-12-07** (commit `6607254`, CI run 47779396433).
 
 **Goals**
 - Admins invite Admins only; learners create their own account, proven by an emailed code.
