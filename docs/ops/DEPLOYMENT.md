@@ -21,14 +21,14 @@ Plus PostgreSQL **18** (migrations use `uuidv7()`), a Spaces bucket and SendGrid
 
 ### 0.1 Decisions to make first
 
-| Decision                           | Ref  | Where it goes                                                                                     |
-| ---------------------------------- | ---- | ------------------------------------------------------------------------------------------------- |
-| Region (can't be changed later)    | D-28 | Database, services and bucket all in one region                                                   |
-| Plans / instance sizes             | D-29 | ClamAV needs about 2 GB. Database connections: see 0.5                                            |
-| Admin two-step sign-in compulsory? | D-35 | `ADMIN_MFA_REQUIRED`                                                                              |
-| Certificate issuer line            | D-24 | `CERTIFICATE_ISSUER_NAME` (left off the PDF when unset)                                           |
-| AI on? (provider terms and budget) | D-19 | `AI_ENABLED=false` until approved. Then `AI_ENABLED=true`, plus `ANTHROPIC_API_KEY` on the worker |
-| Domain                             | —    | `PUBLIC_ORIGIN`, e.g. `https://learning.example.com` (must be https)                              |
+| Decision                           | Ref  | Where it goes                                                                                                                                   |
+| ---------------------------------- | ---- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| Region (can't be changed later)    | D-28 | **Decided:** Render Frankfurt, Spaces `fra1`. Data residency (NDPA 2023) to confirm before production                                           |
+| Plans / instance sizes             | D-29 | **Decided:** Render Pro workspace; web `1c-2g`, worker `0.5c-512mb`, ClamAV `1c-2g`, Postgres `1c-2g` with 15 GB. Database connections: see 0.5 |
+| Admin two-step sign-in compulsory? | D-35 | `ADMIN_MFA_REQUIRED`                                                                                                                            |
+| Certificate issuer line            | D-24 | `CERTIFICATE_ISSUER_NAME` (left off the PDF when unset)                                                                                         |
+| AI on? (provider terms and budget) | D-19 | `AI_ENABLED=false` until approved. Then `AI_ENABLED=true`, plus `ANTHROPIC_API_KEY` on the worker                                               |
+| Domain                             | —    | `PUBLIC_ORIGIN`, e.g. `https://learning.example.com` (must be https)                                                                            |
 
 ### 0.2 Generate secrets (one set per environment)
 

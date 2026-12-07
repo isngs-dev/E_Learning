@@ -1,7 +1,7 @@
 # DRAFT Render Blueprint — NOT APPLIED. Kept outside the repository root on purpose so
 # Render cannot pick it up. Before use:
-#   1. Decide the region (D-28) — it cannot be changed after creation.
-#   2. Decide plans (D-29) and confirm plan names against current Render documentation.
+#   1. Region decided (D-28, 2026-12-07): Render Frankfurt, Spaces fra1. Cannot change later.
+#   2. Plans decided (D-29, 2026-12-07). Legacy names (starter, standard) are still valid.
 #   3. Validate the file with Render's Blueprint validation, then move it to /render.yaml.
 #   4. Create a separate runtime database role (runbook) and set DATABASE_RUNTIME_ROLE.
 # Staging is a second copy of this file with "-staging" names, its own database,
@@ -27,10 +27,10 @@ envVarGroups:
         value: E-Learning <no-reply@learning.example.com> # PLACEHOLDER — verified sender
       - key: AUTH_SECRET
         generateValue: true
-      # DigitalOcean Spaces (D-27, ADR 0005). Region pending D-28; bucket created and its
+      # DigitalOcean Spaces (D-27, ADR 0005), fra1 (D-28); bucket created and its
       # CORS rule set once with `node apps/api/dist/cli/storage-setup.js`.
       - key: STORAGE_ENDPOINT
-        value: https://REGION.digitaloceanspaces.com # PLACEHOLDER — pending D-28
+        value: https://fra1.digitaloceanspaces.com # D-28
       - key: STORAGE_REGION
         value: us-east-1 # Spaces accepts this value for request signing
       - key: STORAGE_BUCKET
@@ -54,8 +54,8 @@ services:
     runtime: docker
     dockerfilePath: ./infra/docker/Dockerfile
     dockerContext: .
-    region: frankfurt # PLACEHOLDER — pending D-28
-    plan: standard # PLACEHOLDER — pending D-29
+    region: frankfurt # D-28
+    plan: standard # 1c-2g (D-29); 2c-4g with WEB_CONCURRENCY=2 if staging p95 > 500 ms
     numInstances: 1 # raise after measuring on staging (Sprint 9 and 10 numbers are local)
     healthCheckPath: /health/ready
     preDeployCommand: node apps/api/dist/db/migrate.js
@@ -70,7 +70,7 @@ services:
       # API processes per instance: the plan's CPU count, checked on staging (D-29).
       # Each opens up to about 20 database connections; stay within the database plan's limit.
       - key: WEB_CONCURRENCY
-        value: '1' # PLACEHOLDER — pending D-29
+        value: '1' # D-29
       # D-35 (revised): two-step sign-in is optional for Admins. 'true' makes it compulsory.
       - key: ADMIN_MFA_REQUIRED
         value: 'false'
@@ -90,8 +90,8 @@ services:
     dockerfilePath: ./infra/docker/Dockerfile
     dockerContext: .
     dockerCommand: node apps/api/dist/worker.js
-    region: frankfurt # PLACEHOLDER — must match the web service and database
-    plan: starter # PLACEHOLDER — pending D-29
+    region: frankfurt # D-28, same as the web service and database
+    plan: starter # 0.5c-512mb (D-29); raise if the worker runs short of memory
     autoDeploy: false
     envVars:
       - key: NODE_ENV
@@ -119,8 +119,8 @@ services:
     runtime: image
     image:
       url: docker.io/clamav/clamav:1.5
-    region: frankfurt # PLACEHOLDER — must match the worker
-    plan: standard # PLACEHOLDER — clamd needs about 2 GB of memory with signatures loaded
+    region: frankfurt # D-28, same as the worker
+    plan: standard # 1c-2g (D-29): clamd needs about 2 GB with signatures loaded
     disk:
       name: clamav-db
       mountPath: /var/lib/clamav
@@ -142,6 +142,7 @@ databases:
   - name: elearning-db
     databaseName: elearning
     postgresMajorVersion: '18'
-    region: frankfurt # PLACEHOLDER — pending D-28
-    plan: basic-1gb # PLACEHOLDER — paid plan required for point-in-time recovery
+    region: frankfurt # D-28
+    plan: 1c-2g # D-29: 1 CPU, 2 GB. Pro workspace: 7 days of point-in-time recovery
+    diskSizeGB: 15 # can grow later, not shrink
     ipAllowList: [] # no access from outside Render's private network

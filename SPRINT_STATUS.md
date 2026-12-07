@@ -138,6 +138,13 @@ Requested by you. Development data only; **not committed**.
 - Learners: Maya Fernandes, the first seeded learner, had self-enrolled in `SEC-110` and `DATA-150` during testing. You asked for her to be deleted. A hard delete would also remove her audit-log rows. The tool's permission check blocked it at first; when you confirmed it, the database refused, because the runtime role cannot delete from `audit_events` (append-only by design). She stays **deactivated** (cannot sign in, history kept). New learner Daniel Mensah (active, no enrolments); his password is in `.env.demo`, which no longer has Maya's lines.
 - Documented in `docs/DEMO_GUIDE.md` Part 2.
 
+## After Sprint 11: hosting region and plans decided (2026-12-07)
+
+- **D-28 approved:** Render Frankfurt for every service and the database; Spaces `fra1`. Users are in Nigeria. Neither provider has an African region, and Frankfurt is Render's only European one.
+- **D-29 approved:** Render Pro workspace. Starting plans: web `1c-2g`, worker `0.5c-512mb`, ClamAV `1c-2g`, Postgres 18 `1c-2g` with 15 GB storage. Filled into `infra/render/render.draft.yaml`, which is still a draft and not applied.
+- **Still open:** data residency under the Nigeria Data Protection Act 2023, to confirm before production; the domain, SendGrid sender and bucket names. Measure latency from Nigeria before creating services. Load test staging before choosing production sizes (D-22).
+- **Next permitted step:** create staging (DEPLOYMENT.md part A) once the domain and sender are known.
+
 ## After Sprint 11: deployment guide and verified database TLS (2026-12-07)
 
 Requested by the product owner. Nothing deployed; the deployment gate (CLAUDE.md section 8) still applies.
