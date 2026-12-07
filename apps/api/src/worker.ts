@@ -5,7 +5,9 @@ import { createDatabase } from './db/client.ts';
 import { JOB_SCHEMA } from './db/migrate.ts';
 import {
   type AiAnalyseJob,
+  type NotifyBatchAddedJob,
   QUEUES,
+  type SendEmailCodeJob,
   type SendPasswordLinkJob,
   type VerifyUploadJob,
 } from './jobs/queues.ts';
@@ -17,7 +19,9 @@ import { anthropicProvider } from './modules/ai/provider.ts';
 import { runAnalysis } from './modules/ai/service.ts';
 import { expireOverdue } from './modules/attempts/service.ts';
 import { purgeAbandonedUploads, verifyUpload } from './modules/courses/uploads.ts';
+import { sendEmailCode } from './modules/identity/email-codes.ts';
 import { purgeExpired, sendPasswordLink } from './modules/identity/jobs.ts';
+import { sendBatchAddedEmail } from './modules/notifications/service.ts';
 
 /**
  * Background job worker. Runs as a separate process from the same image as the API.
@@ -63,6 +67,12 @@ try {
   const deps = { database, mailer, publicOrigin: config.PUBLIC_ORIGIN, logger };
   await boss.work<SendPasswordLinkJob>(QUEUES.sendPasswordLink, async ([job]) => {
     if (job) await sendPasswordLink(deps, job.data);
+  });
+  await boss.work<SendEmailCodeJob>(QUEUES.sendEmailCode, async ([job]) => {
+    if (job) await sendEmailCode(deps, job.data);
+  });
+  await boss.work<NotifyBatchAddedJob>(QUEUES.notifyBatchAdded, async ([job]) => {
+    if (job) await sendBatchAddedEmail(deps, job.data);
   });
   await boss.work(QUEUES.purgeExpired, () => purgeExpired(deps));
   await boss.schedule(QUEUES.purgeExpired, '17 * * * *');

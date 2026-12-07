@@ -10,6 +10,7 @@ import {
 } from '../../db/schema/index.ts';
 import type { SendPasswordLinkJob } from '../../jobs/queues.ts';
 import type { Mailer } from '../../lib/mailer.ts';
+import { purgeEmailCodes } from './email-codes.ts';
 import { invitationEmail, passwordResetEmail } from './emails.ts';
 import { generateToken, hashToken } from './tokens.ts';
 
@@ -94,4 +95,5 @@ export async function purgeExpired({ database }: Pick<JobDependencies, 'database
   await db.delete(rateLimits).where(lt(rateLimits.windowStartedAt, sql`now() - interval '1 day'`));
   // Abandoned two-step sign-ins (D-35) leave short-lived Better Auth rows behind.
   await db.delete(verifications).where(lt(verifications.expiresAt, sql`now()`));
+  await purgeEmailCodes(db);
 }

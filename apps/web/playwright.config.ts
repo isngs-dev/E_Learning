@@ -20,6 +20,8 @@ const serverEnv = {
   LOG_LEVEL: 'warn',
   PUBLIC_ORIGIN: baseURL,
   DATABASE_URL: required('TEST_DATABASE_URL'),
+  // The tests expect AI off, whatever the local .env says; this also means no API spend.
+  AI_ENABLED: 'false',
   ...e2eStorageEnv(),
 };
 

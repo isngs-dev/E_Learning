@@ -21,6 +21,7 @@ import { certificateRoutes } from './modules/certificates/routes.ts';
 import { registerAccessControl } from './modules/identity/access.ts';
 import { createAuth } from './modules/identity/auth.ts';
 import { identityRoutes } from './modules/identity/routes.ts';
+import { notificationRoutes } from './modules/notifications/routes.ts';
 import { userRoutes } from './modules/users/routes.ts';
 import { registerCsrfProtection } from './plugins/csrf.ts';
 import { notFoundProblem, registerErrorHandling } from './plugins/errors.ts';
@@ -73,7 +74,8 @@ export async function buildApp({ config, database, jobs }: AppDependencies) {
   });
   await app.register(userRoutes, { database, jobs });
   await app.register(courseRoutes, { database, storage, jobs });
-  await app.register(enrolmentRoutes, { database });
+  await app.register(enrolmentRoutes, { database, jobs });
+  await app.register(notificationRoutes, { database });
   await app.register(assessmentRoutes, { database });
   await app.register(attemptRoutes, { database });
   await app.register(performanceRoutes, { database });

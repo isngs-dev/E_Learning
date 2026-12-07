@@ -77,6 +77,20 @@ export const ForgotPasswordRequestSchema = z.object({
   email: EmailSchema,
 });
 
+/** A 6-digit code emailed to prove the address (D-47). */
+export const EmailCodeSchema = typedCode.pipe(
+  z.string().regex(/^\d{6}$/, 'Enter the 6-digit code from the email'),
+);
+
+/** Sends a sign-up or reset code. Always answers 202 to avoid revealing accounts. */
+export const EmailCodeRequestSchema = z.object({ email: EmailSchema });
+
+export const ResetPasswordRequestSchema = z.object({
+  email: EmailSchema,
+  code: EmailCodeSchema,
+  password: NewPasswordSchema,
+});
+
 export const PasswordTokenSchema = z.string().min(20).max(200);
 
 export const InspectPasswordTokenRequestSchema = z.object({
@@ -106,4 +120,6 @@ export type TwoFactorSetupResponse = z.infer<typeof TwoFactorSetupResponseSchema
 export type ForgotPasswordRequest = z.infer<typeof ForgotPasswordRequestSchema>;
 export type InspectPasswordTokenResponse = z.infer<typeof InspectPasswordTokenResponseSchema>;
 export type SetPasswordRequest = z.infer<typeof SetPasswordRequestSchema>;
+export type EmailCodeRequest = z.infer<typeof EmailCodeRequestSchema>;
+export type ResetPasswordRequest = z.infer<typeof ResetPasswordRequestSchema>;
 export type ChangePasswordRequest = z.infer<typeof ChangePasswordRequestSchema>;

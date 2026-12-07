@@ -26,7 +26,7 @@ test.describe('user administration', () => {
     await expectNoHorizontalScroll(page);
   });
 
-  test('invites a Learner who sets a password and gets only the Learner area', async ({
+  test('invites only Admins: the invitee sets a password and reaches the Admin area', async ({
     page,
     browser,
   }, testInfo) => {
@@ -35,8 +35,9 @@ test.describe('user administration', () => {
     test.setTimeout(60_000);
     const email = uniqueEmail(testInfo, 'invitee');
     await page.goto('/admin/users');
-    await page.getByRole('button', { name: 'Invite user' }).click();
-    const dialog = page.getByRole('dialog', { name: 'Invite a user' });
+    await page.getByRole('button', { name: 'Invite Admin' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Invite an Admin' });
+    await expect(dialog.getByLabel('Role')).toHaveCount(0);
     await dialog.getByLabel('Full name').fill('Jordan Invitee');
     await dialog.getByLabel('Email address').fill(email);
     await expectNoAccessibilityViolations(page);
@@ -49,9 +50,16 @@ test.describe('user administration', () => {
     await page.getByLabel('Search').fill(email);
     const row = page.getByRole('row').filter({ hasText: email });
     await expect(row.getByText('Invited', { exact: true })).toBeVisible();
-    await expect(row.getByText('User/Learner')).toBeVisible();
+    await expect(row.getByText('Admin', { exact: true })).toBeVisible();
 
-    // The Learner, in their own browser.
+    // The API refuses a learner invitation (D-16 revised).
+    const refused = await page.request.post('/api/v1/admin/users', {
+      headers: { origin: new URL(page.url()).origin },
+      data: { name: 'Not Allowed', email: uniqueEmail(testInfo, 'nope'), role: 'LEARNER' },
+    });
+    expect(refused.status()).toBe(400);
+
+    // The new Admin, in their own browser.
     const context = await browser.newContext({ storageState: { cookies: [], origins: [] } });
     const learner = await context.newPage();
     await learner.goto(await waitForPasswordLink(learner.request, email, /account/));
@@ -76,24 +84,13 @@ test.describe('user administration', () => {
     await learner.getByLabel('Email address').fill(email);
     await learner.getByLabel('Password', { exact: true }).fill(password);
     await learner.getByRole('button', { name: 'Sign in' }).click();
-    await expect(learner).toHaveURL(/\/learner\/courses$/);
-    await expect(learner.getByRole('heading', { level: 1, name: 'My courses' })).toBeVisible();
-    await expect(learner.getByText('No courses yet')).toBeVisible();
-    const nav = learner.getByRole('navigation', { name: 'Main' });
-    await expect(nav.getByRole('link')).toHaveText(['My courses', 'Account']);
-    await nav.getByRole('link', { name: 'Account' }).click();
-    await expect(learner.getByText(email, { exact: true })).toBeVisible();
-    await expectNoAccessibilityViolations(learner);
-    await expectNoHorizontalScroll(learner);
-
-    // Admin screens and APIs are refused.
-    await learner.goto('/admin/users');
-    await expect(learner).toHaveURL(/\/learner\/courses$/);
-    expect((await learner.request.get('/api/v1/admin/users')).status()).toBe(403);
+    await learner.getByRole('button', { name: 'Not now' }).click();
+    await expect(learner).toHaveURL(/\/admin\/dashboard$/);
+    await expect(learner.getByRole('heading', { level: 1, name: 'Dashboard' })).toBeVisible();
 
     await learner.getByRole('button', { name: 'Sign out' }).click();
     await expect(learner).toHaveURL(/\/sign-in$/);
-    await learner.goto('/learner/account');
+    await learner.goto('/admin/account');
     await expect(learner).toHaveURL(/\/sign-in\?next=/);
     await context.close();
 
@@ -134,8 +131,8 @@ test.describe('user administration', () => {
   test('rejects an email address that is already registered', async ({ page }) => {
     const { email } = JSON.parse(readFileSync(ADMIN_CREDENTIALS, 'utf8')) as { email: string };
     await page.goto('/admin/users');
-    await page.getByRole('button', { name: 'Invite user' }).click();
-    const dialog = page.getByRole('dialog', { name: 'Invite a user' });
+    await page.getByRole('button', { name: 'Invite Admin' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Invite an Admin' });
     await dialog.getByLabel('Full name').fill('Someone Else');
     await dialog.getByLabel('Email address').fill(email.toUpperCase());
     await dialog.getByRole('button', { name: 'Send invitation' }).click();

@@ -1,4 +1,5 @@
 import {
+  CatalogueResponseSchema,
   BatchInputSchema,
   BatchListQuerySchema,
   BatchListResponseSchema,
@@ -12,14 +13,18 @@ import {
   UpdateEnrolmentRequestSchema,
 } from '@elearning/contracts';
 import type { FastifyPluginCallbackZod } from 'fastify-type-provider-zod';
+import { z } from 'zod';
 import type { Database } from '../../db/client.ts';
+import type { JobQueue } from '../../jobs/queue.ts';
 import { auditContext, requireAuth } from '../identity/access.ts';
+import { listCatalogue } from './catalogue.ts';
 import {
   changeEnrolmentBatch,
   createBatch,
   enrolLearners,
   listBatches,
   listEnrolments,
+  selfEnrol,
   setBatchArchived,
   updateBatch,
   withdrawEnrolment,
@@ -27,14 +32,52 @@ import {
 
 export interface EnrolmentRouteOptions {
   database: Database;
+  jobs: JobQueue;
 }
 
 export const enrolmentRoutes: FastifyPluginCallbackZod<EnrolmentRouteOptions> = (
   app,
-  { database },
+  { database, jobs },
   done,
 ) => {
   const admin = { access: 'admin' as const };
+  const learner = { access: 'learner' as const };
+
+  app.get(
+    '/api/v1/learner/catalogue',
+    {
+      config: learner,
+      schema: {
+        summary: 'Every published course, with my enrolment state',
+        tags: ['enrolments'],
+        response: { 200: CatalogueResponseSchema },
+      },
+    },
+    async (request) => ({
+      items: await listCatalogue(database.db, requireAuth(request).user.id),
+    }),
+  );
+
+  app.post(
+    '/api/v1/learner/catalogue/:id/enrol',
+    {
+      config: learner,
+      schema: {
+        summary: 'Enrol myself into a published course (no batch)',
+        tags: ['enrolments'],
+        params: IdParamsSchema,
+        response: { 204: z.undefined().describe('No content') },
+      },
+    },
+    async (request, reply) => {
+      await selfEnrol(
+        database,
+        { ...auditContext(request), actorUserId: requireAuth(request).user.id },
+        request.params.id,
+      );
+      return reply.status(204).send();
+    },
+  );
 
   app.get(
     '/api/v1/admin/batches',
@@ -130,6 +173,7 @@ export const enrolmentRoutes: FastifyPluginCallbackZod<EnrolmentRouteOptions> = 
     (request) =>
       enrolLearners(
         database,
+        jobs,
         { ...auditContext(request), actorUserId: requireAuth(request).user.id },
         request.params.id,
         request.body,
@@ -151,6 +195,7 @@ export const enrolmentRoutes: FastifyPluginCallbackZod<EnrolmentRouteOptions> = 
     (request) =>
       changeEnrolmentBatch(
         database,
+        jobs,
         auditContext(request),
         request.params.id,
         request.body.batchId,

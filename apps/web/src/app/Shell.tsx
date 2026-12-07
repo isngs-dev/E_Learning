@@ -15,6 +15,8 @@ export interface NavItem {
   to: string;
   label: string;
   icon: Icon;
+  /** Unread count shown after the label; hidden when zero. */
+  count?: number;
 }
 
 export interface ShellProps {
@@ -66,7 +68,7 @@ export function Shell({ user, nav, layout, home, children }: ShellProps) {
   const navId = useId();
   const navLinks = (
     <ul className={cx(styles.navList)}>
-      {nav.map(({ to, label, icon: IconComponent }) => (
+      {nav.map(({ to, label, icon: IconComponent, count = 0 }) => (
         <li key={to}>
           <NavLink
             to={to}
@@ -77,6 +79,12 @@ export function Shell({ user, nav, layout, home, children }: ShellProps) {
           >
             <IconComponent aria-hidden="true" size={20} />
             {label}
+            {count > 0 && (
+              <span className={cx(styles.count)}>
+                {count}
+                <span className="visually-hidden"> unread</span>
+              </span>
+            )}
           </NavLink>
         </li>
       ))}

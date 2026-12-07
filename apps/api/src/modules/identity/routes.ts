@@ -1,10 +1,12 @@
 import {
   ChangePasswordRequestSchema,
-  ForgotPasswordRequestSchema,
+  EmailCodeRequestSchema,
   InspectPasswordTokenRequestSchema,
   InspectPasswordTokenResponseSchema,
+  ResetPasswordRequestSchema,
   SessionResponseSchema,
   SetPasswordRequestSchema,
+  SignUpRequestSchema,
   SignInRequestSchema,
   SignInResponseSchema,
   TwoFactorCodeRequestSchema,
@@ -14,14 +16,14 @@ import {
 } from '@elearning/contracts';
 import { isAPIError } from 'better-auth/api';
 import { fromNodeHeaders } from 'better-auth/node';
-import { eq } from 'drizzle-orm';
+import { and, eq, ne } from 'drizzle-orm';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { FastifyPluginCallbackZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import type { Database } from '../../db/client.ts';
-import { users } from '../../db/schema/index.ts';
+import { accounts, users } from '../../db/schema/index.ts';
 import type { JobQueue } from '../../jobs/queue.ts';
-import { QUEUES, type SendPasswordLinkJob } from '../../jobs/queues.ts';
+import { QUEUES, type SendEmailCodeJob } from '../../jobs/queues.ts';
 import { AppError } from '../../lib/errors.ts';
 import { consumeRateLimit, type RateLimitRule } from '../../lib/rate-limit.ts';
 import { recordAudit } from '../audit/record.ts';
@@ -33,7 +35,15 @@ import {
   resolveSession,
 } from './access.ts';
 import { ACCOUNT_DEACTIVATED, type Auth } from './auth.ts';
-import { changePassword, inspectPasswordToken, setPasswordWithToken } from './password-service.ts';
+import { INVALID_CODE, openCode, withCode, type CodePurpose } from './email-codes.ts';
+import { hashPassword } from './password-hashing.ts';
+import {
+  applyNewPassword,
+  assertPolicy,
+  changePassword,
+  inspectPasswordToken,
+  setPasswordWithToken,
+} from './password-service.ts';
 import { hashToken } from './tokens.ts';
 
 export interface IdentityRouteOptions {
@@ -47,8 +57,13 @@ const MINUTE = 60;
 export const RATE_LIMITS = {
   signInPerIp: { limit: 30, windowSeconds: 15 * MINUTE },
   signInPerEmail: { limit: 10, windowSeconds: 15 * MINUTE },
+  // Sign-up and reset codes (D-47): sending, then checking. Each code also allows 5 tries.
   resetPerIp: { limit: 10, windowSeconds: 60 * MINUTE },
   resetPerEmail: { limit: 3, windowSeconds: 60 * MINUTE },
+  signUpPerIp: { limit: 10, windowSeconds: 60 * MINUTE },
+  signUpPerEmail: { limit: 3, windowSeconds: 60 * MINUTE },
+  codeCheckPerIp: { limit: 30, windowSeconds: 15 * MINUTE },
+  codeCheckPerEmail: { limit: 10, windowSeconds: 15 * MINUTE },
   tokenPerIp: { limit: 30, windowSeconds: 15 * MINUTE },
   changePasswordPerUser: { limit: 10, windowSeconds: 15 * MINUTE },
   // Better Auth also allows 5 codes per password step and locks the account after 10 in a row.
@@ -286,14 +301,105 @@ export const identityRoutes: FastifyPluginCallbackZod<IdentityRouteOptions> = (
     },
   );
 
+  /** Opens a code and queues its email, unless the per-address limit is used up. */
+  async function sendCode(request: FastifyRequest, purpose: CodePurpose, email: string) {
+    await database.transaction(async (tx) => {
+      const job: SendEmailCodeJob = { codeId: await openCode(tx.db, purpose, email) };
+      await jobs.send(QUEUES.sendEmailCode, job, tx.sql);
+      await recordAudit(tx.db, auditContext(request), {
+        action:
+          purpose === 'SIGN_UP' ? 'auth.sign_up.code_requested' : 'auth.password.reset_requested',
+        metadata: { emailHash: emailKey(email) },
+      });
+    });
+  }
+
+  app.post(
+    '/api/v1/auth/sign-up/code',
+    {
+      config: { access: 'public' },
+      schema: {
+        summary: 'Email a sign-up code (learners). Always answers 202 to avoid revealing accounts.',
+        tags: ['auth'],
+        body: EmailCodeRequestSchema,
+        response: { 202: NoContent },
+      },
+    },
+    async (request, reply) => {
+      await enforce(reply, `sign-up:ip:${request.ip}`, RATE_LIMITS.signUpPerIp);
+      const email = request.body.email;
+      const perEmail = await consumeRateLimit(
+        database.db,
+        `sign-up:email:${emailKey(email)}`,
+        RATE_LIMITS.signUpPerEmail,
+      );
+      if (perEmail.allowed) await sendCode(request, 'SIGN_UP', email);
+      return reply.status(202).send();
+    },
+  );
+
+  app.post(
+    '/api/v1/auth/sign-up',
+    {
+      config: { access: 'public' },
+      schema: {
+        summary: 'Create a learner account with the emailed code, then sign in',
+        tags: ['auth'],
+        body: SignUpRequestSchema,
+        response: { 201: SessionResponseSchema },
+      },
+    },
+    async (request, reply) => {
+      const { name, email, code, password } = request.body;
+      await enforce(reply, `code:ip:${request.ip}`, RATE_LIMITS.codeCheckPerIp);
+      await enforce(reply, `code:email:${emailKey(email)}`, RATE_LIMITS.codeCheckPerEmail);
+      assertPolicy('/password', password, email);
+      const passwordHash = await hashPassword(password);
+      const userId = await withCode(database, 'SIGN_UP', email, code, async (db) => {
+        const [taken] = await db.select({ id: users.id }).from(users).where(eq(users.email, email));
+        if (taken !== undefined) {
+          throw new AppError(
+            409,
+            'email-in-use',
+            'This email address already has an account. Sign in, or reset your password.',
+          );
+        }
+        const [created] = await db
+          .insert(users)
+          .values({ name, email, role: 'LEARNER', status: 'ACTIVE', emailVerified: true })
+          .returning({ id: users.id });
+        if (created === undefined) throw new Error('user insert returned nothing');
+        await db.insert(accounts).values({
+          userId: created.id,
+          accountId: created.id,
+          providerId: 'credential',
+          password: passwordHash,
+        });
+        await recordAudit(
+          db,
+          { ...auditContext(request), actorUserId: created.id },
+          { action: 'auth.sign_up.completed', entityType: 'user', entityId: created.id },
+        );
+        return created.id;
+      });
+      const { headers } = await auth.api.signInEmail({
+        body: { email, password, rememberMe: true },
+        headers: fromNodeHeaders(request.headers),
+        returnHeaders: true,
+      });
+      forwardCookies(reply, headers);
+      return reply.status(201).send({ user: await describeUser(userId) });
+    },
+  );
+
   app.post(
     '/api/v1/auth/password/forgot',
     {
       config: { access: 'public' },
       schema: {
-        summary: 'Request a password-reset email. Always answers 202 to avoid revealing accounts.',
+        summary: 'Email a password reset code. Always answers 202 to avoid revealing accounts.',
         tags: ['auth'],
-        body: ForgotPasswordRequestSchema,
+        body: EmailCodeRequestSchema,
         response: { 202: NoContent },
       },
     },
@@ -301,29 +407,45 @@ export const identityRoutes: FastifyPluginCallbackZod<IdentityRouteOptions> = (
       await enforce(reply, `reset:ip:${request.ip}`, RATE_LIMITS.resetPerIp);
       const email = request.body.email;
       const [user] = await database.db
-        .select({ id: users.id, status: users.status })
+        .select({ id: users.id })
         .from(users)
-        .where(eq(users.email, email));
+        .where(and(eq(users.email, email), ne(users.status, 'DEACTIVATED')));
       const perEmail = await consumeRateLimit(
         database.db,
         `reset:email:${emailKey(email)}`,
         RATE_LIMITS.resetPerEmail,
       );
-      if (user !== undefined && user.status !== 'DEACTIVATED' && perEmail.allowed) {
-        const job: SendPasswordLinkJob = {
-          userId: user.id,
-          purpose: user.status === 'INVITED' ? 'INVITATION' : 'PASSWORD_RESET',
-        };
-        await database.transaction(async (tx) => {
-          await jobs.send(QUEUES.sendPasswordLink, job, tx.sql);
-          await recordAudit(tx.db, auditContext(request), {
-            action: 'auth.password.reset_requested',
-            entityType: 'user',
-            entityId: user.id,
-          });
-        });
-      }
+      if (user !== undefined && perEmail.allowed) await sendCode(request, 'PASSWORD_RESET', email);
       return reply.status(202).send();
+    },
+  );
+
+  app.post(
+    '/api/v1/auth/password/reset',
+    {
+      config: { access: 'public' },
+      schema: {
+        summary: 'Set a new password with the emailed code; every session ends',
+        tags: ['auth'],
+        body: ResetPasswordRequestSchema,
+        response: { 204: NoContent },
+      },
+    },
+    async (request, reply) => {
+      const { email, code, password } = request.body;
+      await enforce(reply, `code:ip:${request.ip}`, RATE_LIMITS.codeCheckPerIp);
+      await enforce(reply, `code:email:${emailKey(email)}`, RATE_LIMITS.codeCheckPerEmail);
+      assertPolicy('/password', password, email);
+      await withCode(database, 'PASSWORD_RESET', email, code, async (db) => {
+        const [user] = await db
+          .select({ id: users.id })
+          .from(users)
+          .where(and(eq(users.email, email), ne(users.status, 'DEACTIVATED')))
+          .for('update');
+        if (user === undefined) throw INVALID_CODE;
+        await applyNewPassword(db, auditContext(request), user.id, password, 'PASSWORD_RESET');
+      });
+      return reply.status(204).send();
     },
   );
 

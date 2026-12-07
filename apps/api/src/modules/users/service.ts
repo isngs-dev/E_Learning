@@ -84,7 +84,7 @@ export async function inviteUser(
   return database.transaction(async (tx) => {
     const [created] = await tx.db
       .insert(users)
-      .values({ name: input.name, email: input.email, role: input.role, status: 'INVITED' })
+      .values({ name: input.name, email: input.email, role: 'ADMIN', status: 'INVITED' })
       .onConflictDoNothing({ target: users.email })
       .returning(summaryColumns);
     if (created === undefined) {

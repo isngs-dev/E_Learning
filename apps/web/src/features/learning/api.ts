@@ -1,4 +1,6 @@
 import {
+  CatalogueResponseSchema,
+  NotificationListResponseSchema,
   LearnerAssessmentSchema,
   LearnerCourseListResponseSchema,
   LearnerCourseSchema,
@@ -35,6 +37,30 @@ export const myResultsQuery = (courseId: string) =>
         signal,
       }),
   });
+
+export const catalogueQuery = () =>
+  queryOptions({
+    queryKey: ['learner', 'catalogue'],
+    queryFn: ({ signal }) =>
+      getJson('/api/v1/learner/catalogue', { schema: CatalogueResponseSchema, signal }),
+  });
+
+/** D-26 revised: enrols the signed-in learner into a published course. */
+export const enrolInCourse = (courseId: string) =>
+  postJson(`/api/v1/learner/catalogue/${encodeURIComponent(courseId)}/enrol`);
+
+export const NOTIFICATIONS_KEY = ['learner', 'notifications'] as const;
+
+/** Polled once a minute while signed in, so the unread count stays current. */
+export const notificationsQuery = () =>
+  queryOptions({
+    queryKey: NOTIFICATIONS_KEY,
+    queryFn: ({ signal }) =>
+      getJson('/api/v1/learner/notifications', { schema: NotificationListResponseSchema, signal }),
+    refetchInterval: 60_000,
+  });
+
+export const markNotificationsRead = () => postJson('/api/v1/learner/notifications/read');
 
 /** Same-origin download of the learner's own certificate. */
 export const myCertificatePdfUrl = (id: string) =>

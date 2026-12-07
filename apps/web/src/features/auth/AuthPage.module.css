@@ -31,3 +31,11 @@
 .secondaryLink {
   font-size: var(--text-label);
 }
+
+.altAction {
+  text-align: center;
+}
+
+.sentTo {
+  overflow-wrap: anywhere;
+}

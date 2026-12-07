@@ -105,7 +105,7 @@ export function UsersPage() {
     <div className={styles.page}>
       <PageHeader
         title="Users"
-        description="Invite Admins and User/Learners, and control who can sign in."
+        description="Invite Admins, see learners who signed up, and control who can sign in."
         actions={
           <Button
             onPress={() => {
@@ -114,7 +114,7 @@ export function UsersPage() {
             }}
           >
             <PlusIcon aria-hidden="true" size={18} weight="bold" />
-            Invite user
+            Invite Admin
           </Button>
         }
       />

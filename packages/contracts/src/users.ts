@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { EmailSchema, RoleSchema } from './auth.ts';
+import { EmailCodeSchema, EmailSchema, NewPasswordSchema, RoleSchema } from './auth.ts';
 
 export const UserStatusSchema = z.enum(['INVITED', 'ACTIVE', 'DEACTIVATED']);
 export type UserStatus = z.infer<typeof UserStatusSchema>;
@@ -10,10 +10,19 @@ export const PersonNameSchema = z
   .min(1, 'Enter a name')
   .max(120, 'Use at most 120 characters');
 
+/** Admins only (D-16 revised): learners create their own accounts. A learner role is refused. */
 export const InviteUserRequestSchema = z.object({
   name: PersonNameSchema,
   email: EmailSchema,
-  role: RoleSchema,
+  role: z.literal('ADMIN', { error: 'Only Admins can be invited' }).default('ADMIN'),
+});
+
+/** Learner sign-up, second step: the emailed code and the account details (D-47). */
+export const SignUpRequestSchema = z.object({
+  name: PersonNameSchema,
+  email: EmailSchema,
+  code: EmailCodeSchema,
+  password: NewPasswordSchema,
 });
 
 export const UserSummarySchema = z.object({
@@ -47,7 +56,8 @@ export const UserListResponseSchema = z.object({
 
 export const UserIdParamsSchema = z.object({ id: z.uuid() });
 
-export type InviteUserRequest = z.infer<typeof InviteUserRequestSchema>;
+export type InviteUserRequest = z.input<typeof InviteUserRequestSchema>;
+export type SignUpRequest = z.infer<typeof SignUpRequestSchema>;
 export type UserSummary = z.infer<typeof UserSummarySchema>;
 export type UserListQuery = z.input<typeof UserListQuerySchema>;
 export type UserListResponse = z.infer<typeof UserListResponseSchema>;

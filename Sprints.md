@@ -145,6 +145,20 @@ Added 2026-12-05 at the product owner's request, after Sprint 9 measured a load 
 - Load test re-run at the Sprint 9 paces and recorded.
 - All release-blocking tests pass.
 
+## Sprint 11 — Learner self-service
+Added 2026-12-07 at the product owner's request. Plan: `docs/sprints/SPRINT_11_PLAN.md`.
+
+**Goals**
+- Admins invite Admins only; learners create their own account, proven by an emailed code.
+- Password reset by a code typed on the same page.
+- Learners browse every published course and enrol themselves.
+- Learners are told in the app and by email when an Admin adds them to a batch.
+
+**Exit criteria**
+- Codes cannot be guessed or reused (attempt limits, expiry, latest only), and tested.
+- No learner account exists for an unproven address.
+- All release-blocking tests pass.
+
 ## Sprint execution protocol
 For every sprint Claude Code must:
 1. Restate sprint goal, scope and dependencies.

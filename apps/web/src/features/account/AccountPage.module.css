@@ -84,3 +84,8 @@
 .copied {
   margin-left: var(--space-3);
 }
+
+.qr {
+  width: 12rem;
+  height: 12rem;
+}

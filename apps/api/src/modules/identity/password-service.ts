@@ -1,5 +1,6 @@
 import { and, eq, gt, isNull, ne, sql } from 'drizzle-orm';
 import type { Database } from '../../db/client.ts';
+import type { Db } from '../../db/client.ts';
 import { accounts, passwordTokens, sessions, users } from '../../db/schema/index.ts';
 import { AppError } from '../../lib/errors.ts';
 import { recordAudit, type AuditContext } from '../audit/record.ts';
@@ -15,7 +16,7 @@ export class PasswordPolicyError extends AppError {
 
 const INVALID_LINK = new AppError(400, 'invalid-link', 'This link is invalid or has expired.');
 
-function assertPolicy(field: string, password: string, email: string): void {
+export function assertPolicy(field: string, password: string, email: string): void {
   const result = checkPasswordPolicy(password, email);
   if (!result.ok) throw new PasswordPolicyError(field, PASSWORD_POLICY_MESSAGES[result.reason]);
 }
@@ -70,43 +71,46 @@ export async function setPasswordWithToken(
     if (row === undefined || row.status === 'DEACTIVATED') throw INVALID_LINK;
 
     assertPolicy('/password', password, row.email);
-    const passwordHash = await hashPassword(password);
-
-    await db
-      .update(passwordTokens)
-      .set({ usedAt: sql`now()` })
-      .where(and(eq(passwordTokens.userId, row.userId), isNull(passwordTokens.usedAt)));
-    await db
-      .insert(accounts)
-      .values({
-        userId: row.userId,
-        accountId: row.userId,
-        providerId: 'credential',
-        password: passwordHash,
-      })
-      .onConflictDoUpdate({
-        target: [accounts.providerId, accounts.accountId],
-        set: { password: passwordHash, updatedAt: sql`now()` },
-      });
-    await db
-      .update(users)
-      .set({
-        emailVerified: true,
-        status: sql`case when ${users.status} = 'INVITED' then 'ACTIVE'::user_status else ${users.status} end`,
-      })
-      .where(eq(users.id, row.userId));
-    await db.delete(sessions).where(eq(sessions.userId, row.userId));
-    await recordAudit(
-      db,
-      { ...context, actorUserId: row.userId },
-      {
-        action: 'auth.password.set',
-        entityType: 'user',
-        entityId: row.userId,
-        metadata: { purpose: row.purpose },
-      },
-    );
+    await applyNewPassword(db, context, row.userId, password, row.purpose);
   });
+}
+
+/**
+ * Stores a new password (already policy-checked) and proves the email address: retires
+ * every outstanding link, activates an invited account and ends every session.
+ */
+export async function applyNewPassword(
+  db: Db,
+  context: AuditContext,
+  userId: string,
+  password: string,
+  purpose: 'INVITATION' | 'PASSWORD_RESET',
+): Promise<void> {
+  const passwordHash = await hashPassword(password);
+  await db
+    .update(passwordTokens)
+    .set({ usedAt: sql`now()` })
+    .where(and(eq(passwordTokens.userId, userId), isNull(passwordTokens.usedAt)));
+  await db
+    .insert(accounts)
+    .values({ userId, accountId: userId, providerId: 'credential', password: passwordHash })
+    .onConflictDoUpdate({
+      target: [accounts.providerId, accounts.accountId],
+      set: { password: passwordHash, updatedAt: sql`now()` },
+    });
+  await db
+    .update(users)
+    .set({
+      emailVerified: true,
+      status: sql`case when ${users.status} = 'INVITED' then 'ACTIVE'::user_status else ${users.status} end`,
+    })
+    .where(eq(users.id, userId));
+  await db.delete(sessions).where(eq(sessions.userId, userId));
+  await recordAudit(
+    db,
+    { ...context, actorUserId: userId },
+    { action: 'auth.password.set', entityType: 'user', entityId: userId, metadata: { purpose } },
+  );
 }
 
 /** Changes the signed-in user's password; their other sessions are revoked. */

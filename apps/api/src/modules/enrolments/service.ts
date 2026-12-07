@@ -26,7 +26,9 @@ import {
 import type { z } from 'zod';
 import type { Database, Db } from '../../db/client.ts';
 import { batches, courses, enrolments, users } from '../../db/schema/index.ts';
+import type { JobQueue } from '../../jobs/queue.ts';
 import { AppError, type FieldError } from '../../lib/errors.ts';
+import { notifyBatchAdded } from '../notifications/service.ts';
 import { isUniqueViolation, likePattern } from '../../lib/sql.ts';
 import { recordAudit, type AuditContext } from '../audit/record.ts';
 
@@ -342,11 +344,13 @@ export function classifyEnrolments(
  */
 export async function enrolLearners(
   database: Database,
+  jobs: JobQueue,
   context: AuditContext & { actorUserId: string },
   courseId: string,
   { learnerIds, batchId }: EnrolRequest,
 ): Promise<EnrolResponse> {
-  return database.transaction(async ({ db }) => {
+  return database.transaction(async (tx) => {
+    const { db } = tx;
     const [course] = await db
       .select({ status: courses.status })
       .from(courses)
@@ -420,6 +424,17 @@ export async function enrolLearners(
         });
       }
     }
+    if (batchId !== null) {
+      await notifyBatchAdded(
+        tx,
+        jobs,
+        [...inserted, ...restored].map((row) => ({
+          enrolmentId: row.id,
+          learnerId: row.learnerId,
+          batchId,
+        })),
+      );
+    }
     return {
       enrolled: inserted.length,
       restored: restored.length,
@@ -432,7 +447,11 @@ export async function enrolLearners(
 
 async function lockEnrolment(db: Db, id: string) {
   const [row] = await db
-    .select({ status: enrolments.status, batchId: enrolments.batchId })
+    .select({
+      status: enrolments.status,
+      batchId: enrolments.batchId,
+      learnerId: enrolments.learnerId,
+    })
     .from(enrolments)
     .where(eq(enrolments.id, id))
     .for('update');
@@ -465,15 +484,22 @@ export async function withdrawEnrolment(
 
 export async function changeEnrolmentBatch(
   database: Database,
+  jobs: JobQueue,
   context: AuditContext,
   id: string,
   batchId: string | null,
 ): Promise<Enrolment> {
-  return database.transaction(async ({ db }) => {
+  return database.transaction(async (tx) => {
+    const { db } = tx;
     const current = await lockEnrolment(db, id);
     if (current.batchId !== batchId) {
       if (batchId !== null) await requireActiveBatch(db, batchId);
       await db.update(enrolments).set({ batchId }).where(eq(enrolments.id, id));
+      if (batchId !== null) {
+        await notifyBatchAdded(tx, jobs, [
+          { enrolmentId: id, learnerId: current.learnerId, batchId },
+        ]);
+      }
       await recordAudit(db, context, {
         action: 'enrolment.batch_changed',
         entityType: 'enrolment',
@@ -482,5 +508,64 @@ export async function changeEnrolmentBatch(
       });
     }
     return getEnrolment(db, id);
+  });
+}
+
+/**
+ * D-26 revised: a learner enrols themselves into a published course, without a batch.
+ * Already enrolled is fine. A withdrawn enrolment is restored, with its history and batch,
+ * as an Admin's re-enrolment does (D-38).
+ */
+export async function selfEnrol(
+  database: Database,
+  context: AuditContext & { actorUserId: string },
+  courseId: string,
+): Promise<void> {
+  const learnerId = context.actorUserId;
+  await database.transaction(async ({ db }) => {
+    const [course] = await db
+      .select({ status: courses.status })
+      .from(courses)
+      .where(eq(courses.id, courseId))
+      .for('share');
+    if (course === undefined || course.status === 'DRAFT') {
+      throw new AppError(404, 'not-found', 'This course does not exist.');
+    }
+    if (course.status !== 'PUBLISHED') {
+      throw new AppError(409, 'course-not-open', 'This course is no longer taking enrolments.');
+    }
+    const [created] = await db
+      .insert(enrolments)
+      .values({ courseId, learnerId, batchId: null, enrolledBy: learnerId })
+      .onConflictDoNothing()
+      .returning({ id: enrolments.id });
+    if (created !== undefined) {
+      await recordAudit(db, context, {
+        action: 'enrolment.self_enrolled',
+        entityType: 'enrolment',
+        entityId: created.id,
+        metadata: { courseId, learnerId },
+      });
+      return;
+    }
+    const [restored] = await db
+      .update(enrolments)
+      .set({ status: 'ACTIVE' })
+      .where(
+        and(
+          eq(enrolments.courseId, courseId),
+          eq(enrolments.learnerId, learnerId),
+          eq(enrolments.status, 'WITHDRAWN'),
+        ),
+      )
+      .returning({ id: enrolments.id, batchId: enrolments.batchId });
+    if (restored !== undefined) {
+      await recordAudit(db, context, {
+        action: 'enrolment.self_restored',
+        entityType: 'enrolment',
+        entityId: restored.id,
+        metadata: { courseId, learnerId, batchId: restored.batchId },
+      });
+    }
   });
 }

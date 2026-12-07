@@ -225,6 +225,22 @@ export const LearnerCourseSchema = LearnerCourseSummarySchema.extend({
   insight: LearnerInsightSchema.nullable(),
 });
 
+/** D-26 revised: every published course, as a learner browsing the catalogue sees it. */
+export const CatalogueCourseSchema = z.object({
+  id: z.uuid(),
+  code: z.string(),
+  title: z.string(),
+  summary: z.string(),
+  description: z.string(),
+  modules: z.array(z.object({ title: z.string(), topics: z.array(z.string()) })),
+  /** NONE: not enrolled; WITHDRAWN: an Admin withdrew them; enrolling again restores it. */
+  enrolment: z.enum(['NONE', 'ACTIVE', 'COMPLETED', 'WITHDRAWN']),
+});
+
+export const CatalogueResponseSchema = z.object({ items: z.array(CatalogueCourseSchema) });
+
+export type CatalogueCourse = z.infer<typeof CatalogueCourseSchema>;
+export type CatalogueResponse = z.infer<typeof CatalogueResponseSchema>;
 export type CourseInput = z.input<typeof CourseInputSchema>;
 export type ItemInput = z.input<typeof ItemInputSchema>;
 export type ResourceInput = z.infer<typeof ResourceInputSchema>;

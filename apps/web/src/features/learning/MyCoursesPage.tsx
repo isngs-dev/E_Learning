@@ -17,7 +17,7 @@ export function MyCoursesPage() {
     <div className={styles.page}>
       <PageHeader
         title="My courses"
-        description="Courses assigned to you, your progress and your certificates. Work through them at your own pace."
+        description="Courses you are enrolled in, your progress and your certificates. Work through them at your own pace."
       />
 
       {courses.isPending && (
@@ -49,7 +49,8 @@ export function MyCoursesPage() {
         <div className={styles.empty}>
           <p className={styles.emptyTitle}>No courses yet</p>
           <p className={styles.muted}>
-            When an Admin assigns a course to you, it will appear here.
+            <Link to="/learner/catalogue">Browse courses</Link> to enrol, or wait for an Admin to
+            enrol you.
           </p>
         </div>
       )}

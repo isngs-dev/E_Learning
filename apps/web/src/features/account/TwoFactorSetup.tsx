@@ -14,6 +14,7 @@ import { cx } from '../../design-system/cx.ts';
 import { ApiError, formValues, postJson } from '../../lib/api-client.ts';
 import { SESSION_KEY } from '../auth/session.ts';
 import styles from './AccountPage.module.css';
+import { QrCode } from './QrCode.tsx';
 
 /** The key from the otpauth:// address, in groups of four for typing. */
 function keyOf(totpUri: string): string {
@@ -96,9 +97,10 @@ export function TwoFactorSetup({ onSkip }: { onSkip?: () => void }) {
             </h2>
             <p>
               In an authenticator app such as Microsoft Authenticator, Google Authenticator or a
-              password manager, add an account by entering this key. Choose a time-based code if
-              asked.
+              password manager, scan this QR code. If you can’t scan it, add an account by entering
+              the key below instead, and choose a time-based code if asked.
             </p>
+            <QrCode value={setup.totpUri} label="QR code for your authenticator app" />
             <p className={cx(styles.secret)}>
               <code aria-label="Set-up key">{keyOf(setup.totpUri)}</code>
             </p>

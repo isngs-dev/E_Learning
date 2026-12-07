@@ -63,9 +63,9 @@ Reviewed against Security.md §§2–10 on 2026-12-05.
 - `npm audit` and a gitleaks scan of the full history.
 - The backup, restore and rollback rehearsals.
 
-**Authorisation coverage.** Every `/api` route must declare its access level, and startup fails otherwise. Routes under `/api/v1/admin/` and `/api/v1/learner/` are forced to the matching role. The only other `/api` routes are these 11, each reviewed:
+**Authorisation coverage.** Every `/api` route must declare its access level, and startup fails otherwise. Routes under `/api/v1/admin/` and `/api/v1/learner/` are forced to the matching role. The only other `/api` routes are these 14, each reviewed:
 
-- **Public (7):** sign-in, two-factor, sign-out, forgot password, inspect link, set password, certificate verification. All are rate-limited except sign-out.
+- **Public (10):** sign-in, two-factor, sign-out, sign-up code, sign-up, forgot password (emails a code), reset password with code, inspect link, set password (invitations), certificate verification. All are rate-limited except sign-out. Sign-up and reset added in Sprint 11 (D-47): codes are hashed with argon2id, single-use, 15 minutes, five tries; requests for a code always answer 202.
 - **Signed in (4):** `/me`, change password, two-factor set-up and confirm. Set-up and confirm are for Admins only.
 
 Learner ownership is enforced in queries and answers 404, covered by integration tests in Sprints 2–8.

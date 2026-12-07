@@ -10,3 +10,4 @@ export * from './performance.ts';
 export * from './ai.ts';
 export * from './certificates.ts';
 export * from './dashboard.ts';
+export * from './notifications.ts';

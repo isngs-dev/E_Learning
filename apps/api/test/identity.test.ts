@@ -13,10 +13,18 @@ import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app.ts';
 import { loadConfig } from '../src/config/env.ts';
 import { createDatabase } from '../src/db/client.ts';
-import { accounts, auditEvents, passwordTokens, sessions, users } from '../src/db/schema/index.ts';
+import {
+  accounts,
+  auditEvents,
+  emailCodes,
+  passwordTokens,
+  sessions,
+  users,
+} from '../src/db/schema/index.ts';
 import type { JobQueue } from '../src/jobs/queue.ts';
-import { QUEUES, type SendPasswordLinkJob } from '../src/jobs/queues.ts';
+import { QUEUES, type SendEmailCodeJob } from '../src/jobs/queues.ts';
 import type { EmailMessage } from '../src/lib/mailer.ts';
+import { MAX_FAILED_ATTEMPTS, sendEmailCode } from '../src/modules/identity/email-codes.ts';
 import { RATE_LIMITS } from '../src/modules/identity/routes.ts';
 import { purgeExpired, sendPasswordLink } from '../src/modules/identity/jobs.ts';
 import { resetSecondFactor } from '../src/modules/identity/mfa-reset.ts';
@@ -42,14 +50,37 @@ const database = createDatabase({
 const owner = new pg.Pool({ connectionString: testEnv.TEST_DATABASE_MIGRATOR_URL, max: 1 });
 const runtime = new pg.Pool({ connectionString: testEnv.TEST_DATABASE_URL, max: 1 });
 
-const sentJobs: { name: string; data: SendPasswordLinkJob }[] = [];
+const sentJobs: { name: string; data: unknown }[] = [];
 const jobs: JobQueue = {
   send: (name, data) => {
-    sentJobs.push({ name, data: data as SendPasswordLinkJob });
+    sentJobs.push({ name, data });
     return Promise.resolve();
   },
   stop: () => Promise.resolve(),
 };
+
+/** Runs the queued email-code jobs as the worker would, and returns what was emailed. */
+async function deliverCodes(): Promise<EmailMessage[]> {
+  const outbox: EmailMessage[] = [];
+  const mailer = {
+    send: (message: EmailMessage) => Promise.resolve(void outbox.push(message)),
+    close: () => undefined,
+  };
+  const queued = sentJobs.filter((job) => job.name === QUEUES.sendEmailCode);
+  sentJobs.length = 0;
+  for (const job of queued) {
+    await sendEmailCode(
+      { database, mailer, publicOrigin: ORIGIN, logger: silentLogger },
+      job.data as SendEmailCodeJob,
+    );
+  }
+  return outbox;
+}
+
+const codeIn = (message?: EmailMessage) =>
+  /Your code: (\d{6})/.exec(message?.text ?? '')?.[1] ?? '';
+/** A 6-digit code that is certainly not `code`. */
+const otherCode = (code: string) => String((Number(code) + 1) % 1_000_000).padStart(6, '0');
 
 async function makeApp(publicOrigin = ORIGIN, adminMfaRequired = false) {
   const config = loadConfig({
@@ -84,7 +115,7 @@ afterAll(async () => {
 beforeEach(async () => {
   sentJobs.length = 0;
   await owner.query(
-    'truncate users, sessions, accounts, password_tokens, verifications, rate_limits, audit_events cascade',
+    'truncate users, sessions, accounts, password_tokens, email_codes, verifications, rate_limits, audit_events cascade',
   );
 });
 
@@ -368,7 +399,7 @@ describe('password links (S1.4)', () => {
     ).toBe(401);
   });
 
-  it('answers forgot-password identically and queues only eligible emails', async () => {
+  it('answers forgot-password identically and queues codes only for eligible emails', async () => {
     const active = await createUser('LEARNER');
     const invited = await createUser('LEARNER', { status: 'INVITED', password: null });
     const deactivated = await createUser('LEARNER', { status: 'DEACTIVATED' });
@@ -377,10 +408,8 @@ describe('password links (S1.4)', () => {
       expect(res.statusCode).toBe(202);
       expect(res.body).toBe('');
     }
-    expect(sentJobs).toEqual([
-      { name: QUEUES.sendPasswordLink, data: { userId: active.id, purpose: 'PASSWORD_RESET' } },
-      { name: QUEUES.sendPasswordLink, data: { userId: invited.id, purpose: 'INVITATION' } },
-    ]);
+    expect(sentJobs.map((job) => job.name)).toEqual([QUEUES.sendEmailCode, QUEUES.sendEmailCode]);
+    expect((await deliverCodes()).map((m) => m.to)).toEqual([active.email, invited.email]);
   });
 
   it('limits reset emails per address without changing the answer', async () => {
@@ -391,6 +420,58 @@ describe('password links (S1.4)', () => {
       );
     }
     expect(sentJobs).toHaveLength(RATE_LIMITS.resetPerEmail.limit);
+  });
+
+  it('resets a password with the emailed code, once, and ends every session (D-47)', async () => {
+    const learner = await createUser('LEARNER');
+    const cookie = await signIn(learner.email);
+    await post('/api/v1/auth/password/forgot', { email: learner.email });
+    const [message] = await deliverCodes();
+    expect(message?.subject).toMatch(/password reset code/);
+    const code = codeIn(message);
+    // Only the hash is stored.
+    expect(JSON.stringify(await database.db.select().from(emailCodes))).not.toContain(code);
+
+    const reset = (body: object) =>
+      post('/api/v1/auth/password/reset', { email: learner.email, ...body });
+    const weak = await reset({ code, password: 'password1234' });
+    expect(weak.statusCode).toBe(400);
+    expect(weak.json<ProblemDetails>().errors?.[0]?.path).toBe('/password');
+    const wrong = await reset({ code: otherCode(code), password: NEW_PASSWORD });
+    expect(wrong.statusCode).toBe(400);
+    expect(wrong.json<ProblemDetails>().type).toBe('urn:elearning:problem:invalid-code');
+
+    expect((await reset({ code, password: NEW_PASSWORD })).statusCode).toBe(204);
+    expect((await get('/api/v1/me', cookie)).statusCode).toBe(401);
+    await signIn(learner.email, NEW_PASSWORD);
+    expect((await reset({ code, password: testPassword() })).statusCode).toBe(400);
+    expect(await auditActions()).toContain('auth.password.set');
+  });
+
+  it('ends a code after five wrong tries, on expiry, and when a newer one is sent', async () => {
+    const learner = await createUser('LEARNER');
+    const reset = (code: string) =>
+      post('/api/v1/auth/password/reset', {
+        email: learner.email,
+        code,
+        password: NEW_PASSWORD,
+      });
+
+    await post('/api/v1/auth/password/forgot', { email: learner.email });
+    const first = codeIn((await deliverCodes())[0]);
+    for (let i = 0; i < MAX_FAILED_ATTEMPTS; i += 1) {
+      expect((await reset(otherCode(first))).statusCode).toBe(400);
+    }
+    expect((await reset(first)).statusCode).toBe(400);
+
+    await post('/api/v1/auth/password/forgot', { email: learner.email });
+    const older = codeIn((await deliverCodes())[0]);
+    await post('/api/v1/auth/password/forgot', { email: learner.email });
+    const newer = codeIn((await deliverCodes())[0]);
+    if (older !== newer) expect((await reset(older)).statusCode).toBe(400);
+
+    await database.db.update(emailCodes).set({ expiresAt: new Date(Date.now() - 1000) });
+    expect((await reset(newer)).statusCode).toBe(400);
   });
 
   it('emails a fresh single-use link and invalidates older ones', async () => {
@@ -430,6 +511,69 @@ describe('password links (S1.4)', () => {
     await database.db.update(users).set({ status: 'ACTIVE' }).where(eq(users.id, invited.id));
     await sendPasswordLink(deps, { userId: invited.id, purpose: 'INVITATION' });
     expect(outbox).toHaveLength(1);
+  });
+});
+
+describe('learner sign-up (S11.2)', () => {
+  it('creates a signed-in, verified Learner only after the emailed code is accepted', async () => {
+    const email = `new-${randomUUID()}@example.test`;
+    expect((await post('/api/v1/auth/sign-up/code', { email })).statusCode).toBe(202);
+    const [message] = await deliverCodes();
+    expect(message?.to).toBe(email);
+    expect(message?.subject).toMatch(/sign-up code/);
+    expect(await database.db.select().from(users)).toHaveLength(0);
+
+    const body = { name: 'Sam Signup', email, password: PASSWORD };
+    const wrong = await post('/api/v1/auth/sign-up', { ...body, code: otherCode(codeIn(message)) });
+    expect(wrong.statusCode).toBe(400);
+    expect(wrong.json<ProblemDetails>().errors?.[0]?.path).toBe('/code');
+    expect(await database.db.select().from(users)).toHaveLength(0);
+
+    const res = await post('/api/v1/auth/sign-up', { ...body, code: codeIn(message) });
+    expect(res.statusCode).toBe(201);
+    expect(res.json<SessionResponse>().user).toMatchObject({ email, role: 'LEARNER' });
+    const [row] = await database.db.select().from(users).where(eq(users.email, email));
+    expect(row).toMatchObject({ status: 'ACTIVE', emailVerified: true, role: 'LEARNER' });
+    const cookie = res.cookies.find((c) => c.name === 'el.session');
+    expect((await get('/api/v1/me', `el.session=${cookie?.value ?? ''}`)).statusCode).toBe(200);
+    expect(await auditActions()).toContain('auth.sign_up.completed');
+  });
+
+  it('emails an existing account holder instead of a code and answers the same', async () => {
+    const learner = await createUser('LEARNER');
+    expect(
+      (await post('/api/v1/auth/sign-up/code', { email: learner.email.toUpperCase() })).statusCode,
+    ).toBe(202);
+    const [message] = await deliverCodes();
+    expect(message?.subject).toMatch(/already have/);
+    expect(codeIn(message)).toBe('');
+    expect(message?.text).toContain(`${ORIGIN}/forgot-password`);
+  });
+
+  it('checks the password policy without using up the code', async () => {
+    const email = `new-${randomUUID()}@example.test`;
+    await post('/api/v1/auth/sign-up/code', { email });
+    const code = codeIn((await deliverCodes())[0]);
+    const weak = await post('/api/v1/auth/sign-up', {
+      name: 'Sam',
+      email,
+      code,
+      password: 'password1234',
+    });
+    expect(weak.statusCode).toBe(400);
+    expect(weak.json<ProblemDetails>().errors?.[0]?.path).toBe('/password');
+    expect(
+      (await post('/api/v1/auth/sign-up', { name: 'Sam', email, code, password: PASSWORD }))
+        .statusCode,
+    ).toBe(201);
+  });
+
+  it('limits sign-up codes per address without changing the answer', async () => {
+    const email = `new-${randomUUID()}@example.test`;
+    for (let i = 0; i < RATE_LIMITS.signUpPerEmail.limit + 2; i += 1) {
+      expect((await post('/api/v1/auth/sign-up/code', { email })).statusCode).toBe(202);
+    }
+    expect(sentJobs).toHaveLength(RATE_LIMITS.signUpPerEmail.limit);
   });
 });
 
@@ -515,17 +659,25 @@ describe('server-side authorisation (S1.5)', () => {
 });
 
 describe('user administration (S1.6)', () => {
-  it('invites a user, queues the email and rejects a duplicate email in any case', async () => {
+  it('invites an Admin, queues the email and rejects a duplicate email in any case', async () => {
     const admin = await createUser('ADMIN');
     const cookie = await signIn(admin.email);
-    const res = await post(
+    // D-16 revised: learners sign up themselves; only Admins are invited.
+    const learnerInvite = await post(
       '/api/v1/admin/users',
       { name: 'Lee Learner', email: 'Lee@Example.test', role: 'LEARNER' },
       cookie,
     );
+    expect(learnerInvite.statusCode).toBe(400);
+
+    const res = await post(
+      '/api/v1/admin/users',
+      { name: 'Lee Admin', email: 'Lee@Example.test' },
+      cookie,
+    );
     expect(res.statusCode).toBe(201);
     const invited = res.json<UserSummary>();
-    expect(invited).toMatchObject({ status: 'INVITED', role: 'LEARNER', lastSignInAt: null });
+    expect(invited).toMatchObject({ status: 'INVITED', role: 'ADMIN', lastSignInAt: null });
     expect(sentJobs).toEqual([
       { name: QUEUES.sendPasswordLink, data: { userId: invited.id, purpose: 'INVITATION' } },
     ]);

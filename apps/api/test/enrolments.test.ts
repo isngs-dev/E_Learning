@@ -2,10 +2,12 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import type {
   Batch,
   BatchListResponse,
+  CatalogueResponse,
   EnrolResponse,
   Enrolment,
   EnrolmentListResponse,
   LearnerCourseListResponse,
+  NotificationListResponse,
   ProblemDetails,
   UserSummary,
 } from '@elearning/contracts';
@@ -15,7 +17,18 @@ import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app.ts';
 import { loadConfig } from '../src/config/env.ts';
 import { createDatabase } from '../src/db/client.ts';
-import { accounts, auditEvents, courses, enrolments, users } from '../src/db/schema/index.ts';
+import {
+  accounts,
+  auditEvents,
+  courses,
+  enrolments,
+  modules,
+  topics,
+  users,
+} from '../src/db/schema/index.ts';
+import { QUEUES } from '../src/jobs/queues.ts';
+import type { EmailMessage } from '../src/lib/mailer.ts';
+import { sendBatchAddedEmail } from '../src/modules/notifications/service.ts';
 import { hashPassword } from '../src/modules/identity/password-hashing.ts';
 import { testEnv, testStorageEnv } from './env.ts';
 
@@ -31,6 +44,7 @@ const database = createDatabase({
 });
 const owner = new pg.Pool({ connectionString: testEnv.TEST_DATABASE_MIGRATOR_URL, max: 1 });
 
+const sentJobs: { name: string; data: unknown }[] = [];
 const app = await buildApp({
   config: loadConfig({
     DATABASE_URL: testEnv.TEST_DATABASE_URL,
@@ -42,7 +56,10 @@ const app = await buildApp({
     ...testStorageEnv,
   }),
   database: { ...database, close: () => Promise.resolve() },
-  jobs: { send: () => Promise.resolve(), stop: () => Promise.resolve() },
+  jobs: {
+    send: (name, data) => Promise.resolve(void sentJobs.push({ name, data })),
+    stop: () => Promise.resolve(),
+  },
 });
 await app.ready();
 
@@ -131,6 +148,7 @@ const auditActions = async () =>
   (await database.db.select({ action: auditEvents.action }).from(auditEvents)).map((r) => r.action);
 
 beforeEach(async () => {
+  sentJobs.length = 0;
   await owner.query(
     'truncate users, sessions, accounts, rate_limits, audit_events, batches cascade',
   );
@@ -434,5 +452,164 @@ describe('learner data isolation (S3.5)', () => {
       .from(enrolments)
       .where(and(eq(enrolments.learnerId, me.id), eq(enrolments.status, 'ACTIVE')));
     expect(stillOne).toHaveLength(0);
+  });
+});
+
+describe('course catalogue and self-enrolment (S11.4)', () => {
+  it("lists every published course with its live outline and the learner's own state", async () => {
+    const open = await newCourse();
+    await newCourse('DRAFT');
+    await newCourse('DEACTIVATED');
+    const [module] = await database.db
+      .insert(modules)
+      .values({ courseId: open.id, title: 'Basics', position: 1 })
+      .returning();
+    await database.db
+      .insert(modules)
+      .values({ courseId: open.id, title: 'Old', archivedAt: new Date() });
+    await database.db.insert(topics).values([
+      { moduleId: module?.id ?? '', title: 'First steps', position: 1 },
+      { moduleId: module?.id ?? '', title: 'Gone', archivedAt: new Date() },
+    ]);
+    const learner = await newUser('LEARNER');
+    const cookie = await signIn(learner);
+    const catalogue = async () =>
+      (await call('GET', '/api/v1/learner/catalogue', undefined, cookie)).json<CatalogueResponse>()
+        .items;
+
+    expect(await catalogue()).toEqual([
+      expect.objectContaining({
+        id: open.id,
+        modules: [{ title: 'Basics', topics: ['First steps'] }],
+        enrolment: 'NONE',
+      }),
+    ]);
+    expect(
+      (await call('GET', '/api/v1/learner/catalogue', undefined, adminCookie)).statusCode,
+    ).toBe(403);
+
+    const enrolUrl = `/api/v1/learner/catalogue/${open.id}/enrol`;
+    expect((await call('POST', enrolUrl, {}, cookie)).statusCode).toBe(204);
+    // Enrolling again changes nothing.
+    expect((await call('POST', enrolUrl, {}, cookie)).statusCode).toBe(204);
+    expect((await catalogue())[0]?.enrolment).toBe('ACTIVE');
+    const mine = await enrolmentOf(open.id, learner.id);
+    expect(mine.batch).toBeNull();
+    const courses = await call('GET', '/api/v1/learner/courses', undefined, cookie);
+    expect(courses.json<LearnerCourseListResponse>().items.map((c) => c.id)).toEqual([open.id]);
+    expect((await auditActions()).filter((a) => a === 'enrolment.self_enrolled')).toHaveLength(1);
+    // Self-enrolment sends no batch notice.
+    expect(sentJobs.filter((j) => j.name === QUEUES.notifyBatchAdded)).toEqual([]);
+  });
+
+  it('refuses drafts and closed courses, and restores a withdrawn enrolment (D-26)', async () => {
+    const [draft, closed, open] = [
+      await newCourse('DRAFT'),
+      await newCourse('DEACTIVATED'),
+      await newCourse(),
+    ];
+    const learner = await newUser('LEARNER');
+    const cookie = await signIn(learner);
+    const selfEnrol = (id: string) =>
+      call('POST', `/api/v1/learner/catalogue/${id}/enrol`, {}, cookie);
+    expect((await selfEnrol(draft.id)).statusCode).toBe(404);
+    expect((await selfEnrol(randomUUID())).statusCode).toBe(404);
+    expect((await selfEnrol(closed.id)).json<ProblemDetails>().type).toBe(
+      'urn:elearning:problem:course-not-open',
+    );
+
+    const batch = await newBatch();
+    await enrol(open.id, [learner.id], batch.id);
+    const enrolment = await enrolmentOf(open.id, learner.id);
+    await asAdmin('POST', `/api/v1/admin/enrolments/${enrolment.id}/withdraw`);
+    const catalogue = async () =>
+      (await call('GET', '/api/v1/learner/catalogue', undefined, cookie)).json<CatalogueResponse>()
+        .items;
+    expect((await catalogue()).find((c) => c.id === open.id)?.enrolment).toBe('WITHDRAWN');
+
+    // The same enrolment comes back, with its batch and history; no new row, no batch notice.
+    sentJobs.length = 0;
+    expect((await selfEnrol(open.id)).statusCode).toBe(204);
+    const restored = await enrolmentOf(open.id, learner.id);
+    expect(restored).toMatchObject({ id: enrolment.id, status: 'ACTIVE' });
+    expect(restored.batch?.id).toBe(batch.id);
+    expect((await catalogue()).find((c) => c.id === open.id)?.enrolment).toBe('ACTIVE');
+    expect(await auditActions()).toContain('enrolment.self_restored');
+    expect(sentJobs).toEqual([]);
+
+    // A completed enrolment is never reopened.
+    await database.db
+      .update(enrolments)
+      .set({ status: 'COMPLETED', completedAt: new Date() })
+      .where(eq(enrolments.id, enrolment.id));
+    expect((await selfEnrol(open.id)).statusCode).toBe(204);
+    expect((await enrolmentOf(open.id, learner.id)).status).toBe('COMPLETED');
+  });
+});
+
+describe('batch notifications (S11.5)', () => {
+  it('notifies a learner in the app and by email when an Admin puts them in a batch', async () => {
+    const [first, second] = [await newCourse(), await newCourse()];
+    const learner = await newUser('LEARNER', 'ACTIVE', 'Ada Batch');
+    const cookie = await signIn(learner);
+    const batch = await newBatch('Spring intake');
+
+    await enrol(first.id, [learner.id], batch.id);
+    await enrol(second.id, [learner.id]);
+    const unbatched = await enrolmentOf(second.id, learner.id);
+    await asAdmin('PUT', `/api/v1/admin/enrolments/${unbatched.id}`, { batchId: batch.id });
+    // Clearing a batch, or setting the same one again, is not news.
+    await asAdmin('PUT', `/api/v1/admin/enrolments/${unbatched.id}`, { batchId: null });
+
+    const list = async () =>
+      (
+        await call('GET', '/api/v1/learner/notifications', undefined, cookie)
+      ).json<NotificationListResponse>();
+    const before = await list();
+    expect(before.unread).toBe(2);
+    expect(before.items.map((n) => [n.batchName, n.courseId, n.read])).toEqual(
+      expect.arrayContaining([
+        ['Spring intake', first.id, false],
+        ['Spring intake', second.id, false],
+      ]),
+    );
+
+    const queued = sentJobs.filter((j) => j.name === QUEUES.notifyBatchAdded);
+    expect(queued).toHaveLength(2);
+    const outbox: EmailMessage[] = [];
+    const deps = {
+      database,
+      mailer: {
+        send: (m: EmailMessage) => Promise.resolve(void outbox.push(m)),
+        close: () => undefined,
+      },
+      publicOrigin: ORIGIN,
+      logger: silent,
+    };
+    await sendBatchAddedEmail(deps, queued[0]?.data as { notificationId: string });
+    expect(outbox[0]?.to).toBe(learner.email);
+    expect(outbox[0]?.text).toContain('Spring intake');
+    expect(outbox[0]?.text).toContain(`${ORIGIN}/learner/courses/`);
+
+    expect((await call('POST', '/api/v1/learner/notifications/read', {}, cookie)).statusCode).toBe(
+      204,
+    );
+    const after = await list();
+    expect(after.unread).toBe(0);
+    expect(after.items.every((n) => n.read)).toBe(true);
+
+    // A learner deactivated before the email goes out gets no email.
+    await database.db.update(users).set({ status: 'DEACTIVATED' }).where(eq(users.id, learner.id));
+    await sendBatchAddedEmail(deps, queued[1]?.data as { notificationId: string });
+    expect(outbox).toHaveLength(1);
+  });
+
+  it('shows each learner only their own notices', async () => {
+    const course = await newCourse();
+    const [ana, ben] = [await newUser('LEARNER'), await newUser('LEARNER')];
+    await enrol(course.id, [ana.id], (await newBatch()).id);
+    const benCookie = await signIn(ben);
+    const res = await call('GET', '/api/v1/learner/notifications', undefined, benCookie);
+    expect(res.json<NotificationListResponse>()).toEqual({ items: [], unread: 0 });
   });
 });

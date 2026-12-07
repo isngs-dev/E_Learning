@@ -135,6 +135,30 @@ export const passwordTokens = pgTable(
   (t) => [index().on(t.userId, t.purpose)],
 );
 
+export const emailCodePurpose = pgEnum('email_code_purpose', ['SIGN_UP', 'PASSWORD_RESET']);
+
+/**
+ * 6-digit codes that prove an email address for learner sign-up and password reset (D-47).
+ * The worker generates the code and stores only an HMAC keyed with AUTH_SECRET, so a
+ * database leak does not allow the 10^6 codes to be tried offline. Only the newest row per
+ * address and purpose is usable.
+ */
+export const emailCodes = pgTable(
+  'email_codes',
+  {
+    id: primaryId(),
+    purpose: emailCodePurpose().notNull(),
+    email: citext().notNull(),
+    /** Null until the worker has generated and emailed the code. */
+    codeHash: text(),
+    failedAttempts: integer().notNull().default(0),
+    expiresAt: timestamp({ withTimezone: true }).notNull(),
+    usedAt: timestamp({ withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [index().on(t.email, t.purpose)],
+);
+
 /** Fixed-window counters shared by all API instances. */
 export const rateLimits = pgTable('rate_limits', {
   key: text().primaryKey(),

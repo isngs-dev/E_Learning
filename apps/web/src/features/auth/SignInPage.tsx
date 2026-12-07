@@ -109,10 +109,7 @@ export function SignInPage() {
 
   return (
     <div className={cx(styles.page)}>
-      <PageHeader
-        title="Sign in"
-        description="Use the email address your administrator registered for you."
-      />
+      <PageHeader title="Sign in" description="Sign in with your email address and password." />
       {expired !== null && !signIn.isError && <Banner tone="info">{expired}</Banner>}
       {sessionEndNotice.shown && expired === null && !signIn.isError && (
         <Banner tone="info">Your session has ended. Sign in again to continue.</Banner>
@@ -151,6 +148,9 @@ export function SignInPage() {
           </div>
         </Form>
       </div>
+      <p className={cx(styles.altAction)}>
+        New learner? <Link to="/sign-up">Create an account</Link>
+      </p>
     </div>
   );
 }

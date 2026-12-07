@@ -85,6 +85,13 @@
       "when": 1796464027522,
       "tag": "0011_admin_mfa",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1796627637696,
+      "tag": "0012_learner_self_service",
+      "breakpoints": true
     }
   ]
 }

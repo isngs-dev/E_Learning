@@ -14,6 +14,7 @@ import {
   strongPassword,
   totp,
   uniqueEmail,
+  waitForCode,
   waitForPasswordLink,
 } from './support.ts';
 
@@ -136,6 +137,9 @@ test.describe('Admin two-step sign-in set-up (S9.1)', () => {
     await newAdmin.getByLabel('Password', { exact: true }).fill(password);
     await newAdmin.getByRole('button', { name: 'Continue' }).click();
 
+    await expect(
+      newAdmin.getByRole('img', { name: 'QR code for your authenticator app' }),
+    ).toBeVisible();
     const key = (await newAdmin.getByLabel('Set-up key').textContent()) ?? '';
     await expect(
       newAdmin.getByRole('list', { name: 'Recovery codes' }).getByRole('listitem'),
@@ -151,7 +155,10 @@ test.describe('Admin two-step sign-in set-up (S9.1)', () => {
 test.describe('password recovery', () => {
   test.use({ storageState: ADMIN_STATE });
 
-  test('resets a forgotten password from the emailed link', async ({ page, browser }, testInfo) => {
+  test('resets a forgotten password with an emailed code on the same page (D-47)', async ({
+    page,
+    browser,
+  }, testInfo) => {
     const learner = await createLearner(page.request, testInfo);
     const context = await browser.newContext({ storageState: { cookies: [], origins: [] } });
     const visitor = await context.newPage();
@@ -162,22 +169,24 @@ test.describe('password recovery', () => {
       visitor.getByRole('heading', { level: 1, name: 'Reset your password' }),
     ).toBeVisible();
     await visitor.getByLabel('Email address').fill(learner.email);
-    await visitor.getByRole('button', { name: 'Send reset link' }).click();
-    await expect(visitor.getByRole('status').filter({ hasText: 'Check your email' })).toBeVisible();
-
-    const link = await waitForPasswordLink(visitor.request, learner.email, /Reset/);
-    await visitor.goto(link);
+    await visitor.getByRole('button', { name: 'Send code' }).click();
     await expect(
       visitor.getByRole('heading', { level: 1, name: 'Choose a new password' }),
     ).toBeVisible();
-    // The token is removed from the address bar once read.
-    await expect(visitor).toHaveURL(/\/set-password$/);
+    await expectNoAccessibilityViolations(visitor);
+
     const newPassword = strongPassword();
+    await visitor.getByLabel('6-digit code').fill('000000');
     await visitor.getByLabel('New password', { exact: true }).fill(newPassword);
     await visitor.getByLabel('Confirm new password').fill(newPassword);
-    await visitor.getByRole('button', { name: 'Save password' }).click();
+    await visitor.getByRole('button', { name: 'Set new password' }).click();
+    await expect(visitor.getByText('The code is incorrect or has expired.')).toBeVisible();
+
+    const code = await waitForCode(visitor.request, learner.email, /reset code/);
+    await visitor.getByLabel('6-digit code').fill(code);
+    await visitor.getByRole('button', { name: 'Set new password' }).click();
     await expect(
-      visitor.getByRole('heading', { level: 1, name: 'Your password has been changed' }),
+      visitor.getByRole('heading', { level: 1, name: 'Password changed' }),
     ).toBeVisible();
 
     await visitor.getByRole('link', { name: 'Sign in' }).click();
@@ -185,6 +194,39 @@ test.describe('password recovery', () => {
     await visitor.getByLabel('Password', { exact: true }).fill(newPassword);
     await visitor.getByRole('button', { name: 'Sign in' }).click();
     await expect(visitor).toHaveURL(/\/learner\/courses$/);
+    await context.close();
+  });
+
+  test('a learner signs up with an emailed code and lands on their courses', async ({
+    browser,
+  }, testInfo) => {
+    const context = await browser.newContext({ storageState: { cookies: [], origins: [] } });
+    const visitor = await context.newPage();
+    const email = uniqueEmail(testInfo, 'signup');
+    const password = strongPassword();
+
+    await visitor.goto('/sign-in');
+    await visitor.getByRole('link', { name: 'Create an account' }).click();
+    await expect(
+      visitor.getByRole('heading', { level: 1, name: 'Create a learner account' }),
+    ).toBeVisible();
+    await expectNoAccessibilityViolations(visitor);
+    await expectNoHorizontalScroll(visitor);
+    await visitor.getByLabel('Full name').fill('Sam Signup');
+    await visitor.getByLabel('Email address').fill(email);
+    await visitor.getByLabel('Password', { exact: true }).fill(password);
+    await visitor.getByLabel('Confirm new password').fill(password);
+    await visitor.getByRole('button', { name: 'Continue' }).click();
+    await expect(
+      visitor.getByRole('heading', { level: 1, name: 'Check your email' }),
+    ).toBeVisible();
+
+    await visitor
+      .getByLabel('6-digit code')
+      .fill(await waitForCode(visitor.request, email, /sign-up code/));
+    await visitor.getByRole('button', { name: 'Create account' }).click();
+    await expect(visitor).toHaveURL(/\/learner\/courses$/);
+    await expect(visitor.getByRole('link', { name: 'Browse courses' }).first()).toBeVisible();
     await context.close();
   });
 

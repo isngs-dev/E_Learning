@@ -1,6 +1,6 @@
 import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import type { APIRequestContext, Page, TestInfo } from '@playwright/test';
+import { request, type APIRequestContext, type Page, type TestInfo } from '@playwright/test';
 
 export const BASE_URL = 'http://127.0.0.1:3100';
 export const MAILPIT_URL = process.env.MAILPIT_URL ?? 'http://127.0.0.1:8025';
@@ -42,8 +42,8 @@ interface MailpitSummary {
   Subject: string;
 }
 
-/** Waits for an email to `to` whose subject matches, and returns its set-password link. */
-export async function waitForPasswordLink(
+/** Waits for the newest email to `to` whose subject matches, and returns its text. */
+export async function waitForEmailText(
   request: APIRequestContext,
   to: string,
   subject: RegExp,
@@ -61,13 +61,34 @@ export async function waitForPasswordLink(
       ).json()) as {
         Text: string;
       };
-      const link = /(http\S+\/set-password#token=[A-Za-z0-9_-]+)/.exec(message.Text)?.[1];
-      if (link === undefined) throw new Error('email has no set-password link');
-      return link;
+      return message.Text;
     }
     await new Promise((resolve) => setTimeout(resolve, 250));
   }
   throw new Error(`no email matching ${String(subject)} arrived for ${to}`);
+}
+
+/** Waits for an email to `to` whose subject matches, and returns its set-password link. */
+export async function waitForPasswordLink(
+  request: APIRequestContext,
+  to: string,
+  subject: RegExp,
+): Promise<string> {
+  const text = await waitForEmailText(request, to, subject);
+  const link = /(http\S+\/set-password#token=[A-Za-z0-9_-]+)/.exec(text)?.[1];
+  if (link === undefined) throw new Error('email has no set-password link');
+  return link;
+}
+
+/** Waits for a sign-up or reset code email (D-47) and returns the 6-digit code. */
+export async function waitForCode(
+  request: APIRequestContext,
+  to: string,
+  subject: RegExp,
+): Promise<string> {
+  const code = /Your code: (\d{6})/.exec(await waitForEmailText(request, to, subject))?.[1];
+  if (code === undefined) throw new Error('email has no code');
+  return code;
 }
 
 export async function setPasswordFromLink(
@@ -83,21 +104,33 @@ export async function setPasswordFromLink(
   if (res.status() !== 204) throw new Error(`set password failed: ${String(res.status())}`);
 }
 
-/** Invites a Learner as the Admin and completes their invitation. Returns their credentials. */
+/**
+ * Signs a learner up with an emailed code (D-47) in a separate request context, so the
+ * caller's session cookie is untouched. Returns their credentials.
+ */
 export async function createLearner(
-  admin: APIRequestContext,
+  _admin: APIRequestContext,
   testInfo: TestInfo,
   name = 'Riley Learner',
 ) {
   const email = uniqueEmail(testInfo, 'learner');
   const password = strongPassword();
-  const res = await admin.post(`${BASE_URL}/api/v1/admin/users`, {
-    headers: ORIGIN_HEADER,
-    data: { name, email, role: 'LEARNER' },
-  });
-  if (res.status() !== 201) throw new Error(`invite failed: ${String(res.status())}`);
-  const link = await waitForPasswordLink(admin, email, /account/);
-  await setPasswordFromLink(admin, link, password);
+  const visitor = await request.newContext({ baseURL: BASE_URL });
+  try {
+    const sent = await visitor.post('/api/v1/auth/sign-up/code', {
+      headers: ORIGIN_HEADER,
+      data: { email },
+    });
+    if (sent.status() !== 202) throw new Error(`sign-up code failed: ${String(sent.status())}`);
+    const code = await waitForCode(visitor, email, /sign-up code/);
+    const res = await visitor.post('/api/v1/auth/sign-up', {
+      headers: ORIGIN_HEADER,
+      data: { name, email, code, password },
+    });
+    if (res.status() !== 201) throw new Error(`sign-up failed: ${String(res.status())}`);
+  } finally {
+    await visitor.dispose();
+  }
   return { name, email, password };
 }
 

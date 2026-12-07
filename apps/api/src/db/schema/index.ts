@@ -7,3 +7,4 @@ export * from './attempts.ts';
 export * from './progress.ts';
 export * from './ai.ts';
 export * from './certificates.ts';
+export * from './notifications.ts';

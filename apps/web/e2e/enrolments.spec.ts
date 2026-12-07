@@ -6,7 +6,13 @@ import {
   expectNoHorizontalScroll,
   test,
 } from './fixtures.ts';
-import { ADMIN_STATE, createLearner, ORIGIN_HEADER, signInViaApi } from './support.ts';
+import {
+  ADMIN_STATE,
+  createLearner,
+  ORIGIN_HEADER,
+  signInViaApi,
+  waitForEmailText,
+} from './support.ts';
 
 test.use({ storageState: ADMIN_STATE });
 
@@ -106,6 +112,14 @@ test.describe('enrolment', () => {
         await expect(learner.getByText('No courses yet')).toBeVisible();
         await learner.goto(`/learner/courses/${courseId}`);
         await expect(learner.getByRole('heading', { name: courseTitle })).toHaveCount(0);
+
+        // D-26: a withdrawn learner can enrol again from the catalogue.
+        await learner.goto('/learner/catalogue');
+        await expect(learner.getByText('You were withdrawn from this course.')).toBeVisible();
+        await expectNoAccessibilityViolations(learner);
+        await learner.getByRole('button', { name: `Enrol again in ${courseTitle}` }).click();
+        await expect(learner).toHaveURL(new RegExp(`/learner/courses/${courseId}$`));
+        await expect(learner.getByRole('heading', { name: courseTitle })).toBeVisible();
       }
       await context.close();
     }
@@ -114,16 +128,16 @@ test.describe('enrolment', () => {
   test('renames a learner and assigns a course from their page by keyboard', async ({
     page,
     isMobile,
-  }) => {
+  }, testInfo) => {
     test.skip(isMobile, 'keyboard journeys run on desktop and tablet');
     const tag = randomUUID().slice(0, 6);
     const courseTitle = `Ladder Use ${tag}`;
     await publishedCourse(courseTitle);
-    const invited = await page.request.post('/api/v1/admin/users', {
-      headers: ORIGIN_HEADER,
-      data: { name: `Lee ${tag}`, email: `lee-${tag}@example.test`, role: 'LEARNER' },
-    });
-    const { id } = (await invited.json()) as { id: string };
+    const signedUp = await createLearner(page.request, testInfo, `Lee ${tag}`);
+    const found = await page.request.get(
+      `/api/v1/admin/users?search=${encodeURIComponent(signedUp.email)}`,
+    );
+    const id = ((await found.json()) as { items: { id: string }[] }).items[0]?.id ?? '';
 
     await page.goto('/admin/users');
     await page.getByRole('link', { name: `Lee ${tag}` }).click();
@@ -157,5 +171,67 @@ test.describe('enrolment', () => {
     ).toContainText(courseTitle);
     await expectNoAccessibilityViolations(page);
     await expectNoHorizontalScroll(page);
+  });
+
+  test('a learner browses, enrols themselves, and is told when an Admin adds them to a batch', async ({
+    page,
+    browser,
+  }, testInfo) => {
+    test.setTimeout(60_000);
+    const tag = randomUUID().slice(0, 6);
+    const courseTitle = `Manual Handling ${tag}`;
+    const courseId = await publishedCourse(courseTitle);
+    const learner = await createLearner(page.request, testInfo, `Kim ${tag}`);
+    const context = await browser.newContext({ storageState: { cookies: [], origins: [] } });
+    const learnerPage = await context.newPage();
+    await signInViaApi(learnerPage, learner.email, learner.password);
+
+    await learnerPage.goto('/learner/courses');
+    await learnerPage
+      .getByRole('navigation', { name: 'Main' })
+      .getByRole('link', { name: 'Browse courses' })
+      .click();
+    await expect(
+      learnerPage.getByRole('heading', { level: 1, name: 'Browse courses' }),
+    ).toBeVisible();
+    await expectNoAccessibilityViolations(learnerPage);
+    await expectNoHorizontalScroll(learnerPage);
+    await learnerPage.getByRole('button', { name: `Enrol in ${courseTitle}` }).click();
+    await expect(learnerPage).toHaveURL(new RegExp(`/learner/courses/${courseId}$`));
+    await expect(learnerPage.getByRole('heading', { name: courseTitle })).toBeVisible();
+
+    // The Admin puts the self-enrolled learner into a batch.
+    const batch = await page.request.post('/api/v1/admin/batches', {
+      headers: ORIGIN_HEADER,
+      data: { name: `Cohort ${tag}` },
+    });
+    const batchId = ((await batch.json()) as { id: string }).id;
+    const listed = await page.request.get(`/api/v1/admin/enrolments?courseId=${courseId}`);
+    const enrolmentId = ((await listed.json()) as { items: { id: string }[] }).items[0]?.id ?? '';
+    const moved = await page.request.put(`/api/v1/admin/enrolments/${enrolmentId}`, {
+      headers: ORIGIN_HEADER,
+      data: { batchId },
+    });
+    expect(moved.status()).toBe(200);
+
+    await learnerPage.reload();
+    const bell = learnerPage
+      .getByRole('navigation', { name: 'Main' })
+      .getByRole('link', { name: /Notifications\s*1 unread/ });
+    await bell.click();
+    await expect(
+      learnerPage.getByText(`You were added to the batch Cohort ${tag} for ${courseTitle}.`),
+    ).toBeVisible();
+    await expect(learnerPage.getByText('New', { exact: true })).toBeVisible();
+    await expectNoAccessibilityViolations(learnerPage);
+    await expect(
+      learnerPage
+        .getByRole('navigation', { name: 'Main' })
+        .getByRole('link', { name: 'Notifications', exact: true }),
+    ).toBeVisible();
+    expect(await waitForEmailText(page.request, learner.email, /added to Cohort/)).toContain(
+      `/learner/courses/${courseId}`,
+    );
+    await context.close();
   });
 });

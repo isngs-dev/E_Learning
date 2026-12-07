@@ -81,15 +81,15 @@ Each step says what to click and the point to make. "Say" lines are suggested ta
 
 1. Open http://127.0.0.1:5173 and sign in as the Admin.
 2. Point out the left navigation: Courses, Grading, Enrolments, Batches, Users, System status, Account.
-3. Optional: sign out, click "Forgot your password?" and show the reset email arriving in Mailpit.
+3. Optional: sign out, click "Forgot your password?", send a code, and enter the 6-digit code from Mailpit with a new password on the same page.
 
-Say: there are two roles only, Admin and Learner. Every action is checked on the server, not only hidden in the screen. There are no default passwords: the first Admin is created by a command, everyone else is invited by email and sets their own password. Sessions expire, and changing a password signs out other sessions.
+Say: there are two roles only, Admin and Learner. Every action is checked on the server, not only hidden in the screen. There are no default passwords: the first Admin is created by a command, other Admins are invited by email, and learners create their own account after proving their email with a code. Sessions expire, and changing a password signs out other sessions.
 
 ### Step 2. Users (Sprint 1 and 3)
 
-1. **Users** → "Invite a user": name, email, role Learner → Send invitation.
-2. Open Mailpit, open the invitation, follow the link **in the private window**, set a password. The learner is now signed in there and sees "My courses" (empty for now).
-3. Back in the Admin window: search and filter the user list; open the learner's page.
+1. **In the private window**, open the sign-in page → "Create an account": name, email, password → Continue. Enter the 6-digit code from Mailpit → Create account. The learner is signed in and sees "My courses" (empty for now) and "Browse courses".
+2. Back in the Admin window: **Users** shows the new learner. Search and filter the list; open the learner's page.
+3. Optional: **Users** → "Invite Admin" invites another Admin by email (learners cannot be invited).
 
 Say: an Admin can resend an invitation, deactivate and reactivate users. Email is the sign-in identity; only the name can be edited. The system stops an Admin from deactivating themselves or the last Admin. Every change is recorded in an audit log.
 
@@ -106,9 +106,10 @@ Say: files are stored privately. They are checked for type, size and file signat
 1. **Batches** → create "Plant A – January".
 2. **Enrolments** → enrol learners: pick the course, pick one or more learners (up to 100 at a time), pick the batch.
 3. Show the enrolment list: search, filter by course, batch and status. Show "Withdraw" (with confirmation) and re-enrolling the same learner.
-4. In the private window, refresh "My courses": the course appears.
+4. In the private window, refresh "My courses": the course appears. **Notifications** shows "You were added to the batch Plant A – January", and the same notice arrives by email in Mailpit.
+5. Optional: in the private window, **Browse courses** lists every published course with its outline; "Enrol" adds the learner without a batch.
 
-Say: only published courses can be assigned. Enrolling someone twice never creates a duplicate. Withdrawing hides the course from the learner but keeps all their history; re-enrolling restores it.
+Say: only published courses can be assigned or chosen. Learners are told when an Admin puts them in a batch, in the app and by email. Enrolling someone twice never creates a duplicate. Withdrawing hides the course from the learner but keeps all their history; re-enrolling restores it.
 
 ### Step 5. Assessments (Sprint 4 and 5)
 

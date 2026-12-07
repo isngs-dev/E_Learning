@@ -25,6 +25,12 @@ export const router = createBrowserRouter([
             }),
           },
           {
+            path: 'sign-up',
+            lazy: async () => ({
+              Component: (await import('../features/auth/SignUpPage.tsx')).SignUpPage,
+            }),
+          },
+          {
             path: 'forgot-password',
             lazy: async () => ({
               Component: (await import('../features/auth/ForgotPasswordPage.tsx'))
@@ -162,6 +168,19 @@ export const router = createBrowserRouter([
             path: 'courses',
             lazy: async () => ({
               Component: (await import('../features/learning/MyCoursesPage.tsx')).MyCoursesPage,
+            }),
+          },
+          {
+            path: 'catalogue',
+            lazy: async () => ({
+              Component: (await import('../features/learning/CataloguePage.tsx')).CataloguePage,
+            }),
+          },
+          {
+            path: 'notifications',
+            lazy: async () => ({
+              Component: (await import('../features/learning/NotificationsPage.tsx'))
+                .NotificationsPage,
             }),
           },
           {

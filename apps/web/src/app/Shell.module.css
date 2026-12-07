@@ -112,6 +112,18 @@
   box-shadow: inset 3px 0 0 var(--color-brand);
 }
 
+.count {
+  min-width: 1.5rem;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-control);
+  background: var(--color-brand);
+  color: var(--color-on-brand);
+  font-size: var(--text-label);
+  font-weight: var(--weight-semibold);
+  line-height: 1.5rem;
+  text-align: center;
+}
+
 /* Sidebar navigation (Admin) */
 .sidebar {
   display: none;
@@ -132,6 +144,7 @@
 
 .topNav .navList {
   display: flex;
+  flex-wrap: wrap;
 }
 
 .topNav .navLink[aria-current='page'] {
