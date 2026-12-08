@@ -26,6 +26,8 @@ export interface GateInput {
   assessments: GateAssessment[];
   /** Assessments the learner has submitted at least once. */
   submitted: ReadonlySet<string>;
+  /** Live modules with a required resource the learner has not marked complete. */
+  unfinished: ReadonlySet<string>;
 }
 
 export interface GateOutput {
@@ -36,12 +38,8 @@ export interface GateOutput {
 }
 
 const submitFirst = (a: GateAssessment) => `Submit “${a.title}” first.`;
-
-/**
- * Pre-assessments gate content: the course pre-assessment opens every module, and a
- * module's pre-assessment opens that module and its post-assessment. Modules are in any
- * order. The course post-assessment opens once every module post-assessment is submitted.
- */
+const FINISH_MODULE = 'Complete the required lessons in this module first.';
+const FINISH_COURSE = 'Complete the required lessons in every module first.';
 /** Course pre-assessment first, then each module's pre and post, course post last. */
 export const assessmentRank = (a: { stage: AssessmentStage; modulePosition: number | null }) =>
   a.stage === 'COURSE_PRE'
@@ -50,7 +48,15 @@ export const assessmentRank = (a: { stage: AssessmentStage; modulePosition: numb
       ? Number.MAX_SAFE_INTEGER
       : (a.modulePosition ?? 0) * 2 + Number(a.stage === 'MODULE_POST');
 
-export function gating({ moduleIds, assessments, submitted }: GateInput): GateOutput {
+/**
+ * D-13 (revised 2026-12-08). Pre-assessments gate content: the course pre-assessment
+ * opens every module, and a module's pre-assessment opens that module. Modules are in any
+ * order. A module's post-assessment opens once the module is open and its required
+ * lessons are complete. The course post-assessment opens once every module
+ * post-assessment is submitted and every module's required lessons are complete.
+ * Gating counts submissions, not scores.
+ */
+export function gating({ moduleIds, assessments, submitted, unfinished }: GateInput): GateOutput {
   const find = (stage: AssessmentStage, moduleId: string | null = null) =>
     assessments.find((a) => a.stage === stage && a.moduleId === moduleId);
   const open = (a: GateAssessment | undefined) => a === undefined || submitted.has(a.id);
@@ -69,7 +75,9 @@ export function gating({ moduleIds, assessments, submitted }: GateInput): GateOu
       courseLock ?? (pre === undefined || submitted.has(pre.id) ? null : submitFirst(pre));
     modules.set(moduleId, moduleLock);
     if (pre !== undefined) locks.set(pre.id, courseLock);
-    if (post !== undefined) locks.set(post.id, moduleLock);
+    if (post !== undefined) {
+      locks.set(post.id, moduleLock ?? (unfinished.has(moduleId) ? FINISH_MODULE : null));
+    }
   }
 
   const coursePost = find('COURSE_POST');
@@ -77,7 +85,12 @@ export function gating({ moduleIds, assessments, submitted }: GateInput): GateOu
     const waiting = assessments.find(
       (a) => a.stage === 'MODULE_POST' && moduleIds.includes(a.moduleId ?? '') && !open(a),
     );
-    locks.set(coursePost.id, courseLock ?? (waiting === undefined ? null : submitFirst(waiting)));
+    const behind = moduleIds.some((id) => unfinished.has(id));
+    locks.set(
+      coursePost.id,
+      courseLock ??
+        (waiting === undefined ? (behind ? FINISH_COURSE : null) : submitFirst(waiting)),
+    );
   }
   return { modules, assessments: locks };
 }

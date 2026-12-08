@@ -18,7 +18,7 @@ const A = '00000000-0000-4000-8000-00000000000a';
 const B = '00000000-0000-4000-8000-00000000000b';
 const C = '00000000-0000-4000-8000-00000000000c';
 
-describe('gating (D-13)', () => {
+describe('gating (D-13, revised 2026-12-08)', () => {
   const coursePre: GateAssessment = {
     id: 'cpre',
     stage: 'COURSE_PRE',
@@ -50,8 +50,13 @@ describe('gating (D-13)', () => {
     title: 'Final',
   };
   const all = [coursePre, m1Pre, m1Post, m2Post, coursePost];
-  const run = (submitted: string[], assessments = all) =>
-    gating({ moduleIds: ['m1', 'm2'], assessments, submitted: new Set(submitted) });
+  const run = (submitted: string[], assessments = all, unfinished: string[] = []) =>
+    gating({
+      moduleIds: ['m1', 'm2'],
+      assessments,
+      submitted: new Set(submitted),
+      unfinished: new Set(unfinished),
+    });
 
   it('opens everything when there are no assessments', () => {
     const g = run([], []);
@@ -95,8 +100,30 @@ describe('gating (D-13)', () => {
       moduleIds: ['m1'],
       assessments: all,
       submitted: new Set(['cpre', 'm1pre', 'm1post']),
+      unfinished: new Set(['m2']),
     });
     expect(g.assessments.get('cpost')).toBeNull();
+  });
+
+  it('a module post-assessment waits for the module’s required lessons', () => {
+    const g = run(['cpre', 'm1pre'], all, ['m1']);
+    expect(g.modules.get('m1')).toBeNull();
+    expect(g.assessments.get('m1post')).toBe('Complete the required lessons in this module first.');
+    expect(g.assessments.get('m2post')).toBeNull();
+  });
+
+  it('an unopened module asks for its pre-assessment before its lessons', () => {
+    expect(run(['cpre'], all, ['m1']).assessments.get('m1post')).toBe('Submit “M1 pre” first.');
+  });
+
+  it('the course post-assessment also waits for every module’s required lessons', () => {
+    const submitted = ['cpre', 'm1pre', 'm1post', 'm2post'];
+    expect(run(submitted, all, ['m2']).assessments.get('cpost')).toBe(
+      'Complete the required lessons in every module first.',
+    );
+    expect(run(['cpre', 'm1pre', 'm1post'], all, ['m2']).assessments.get('cpost')).toBe(
+      'Submit “M2 post” first.',
+    );
   });
 });
 

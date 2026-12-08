@@ -22,9 +22,13 @@ import {
   attempts,
   courses,
   enrolments,
+  fileObjects,
+  learningResources,
   modules,
+  resourceCompletions,
   responseGrades,
   responses,
+  topics,
   users,
 } from '../../db/schema/index.ts';
 import { AppError, type FieldError } from '../../lib/errors.ts';
@@ -168,6 +172,32 @@ export async function coursesProgress(
     );
   published.sort((a, b) => assessmentRank(a) - assessmentRank(b));
 
+  // Required lessons per module, and which ones each enrolment has marked complete (D-13).
+  const required = await db
+    .select({ id: learningResources.id, moduleId: modules.id })
+    .from(learningResources)
+    .innerJoin(fileObjects, eq(fileObjects.id, learningResources.fileObjectId))
+    .innerJoin(topics, eq(topics.id, learningResources.topicId))
+    .innerJoin(modules, eq(modules.id, topics.moduleId))
+    .where(
+      and(
+        inArray(modules.courseId, visible),
+        eq(learningResources.isRequired, true),
+        eq(fileObjects.status, 'AVAILABLE'),
+        isNull(learningResources.archivedAt),
+        isNull(topics.archivedAt),
+        isNull(modules.archivedAt),
+      ),
+    );
+  const completionRows = await db
+    .select({
+      enrolmentId: resourceCompletions.enrolmentId,
+      resourceId: resourceCompletions.resourceId,
+    })
+    .from(resourceCompletions)
+    .where(inArray(resourceCompletions.enrolmentId, enrolmentIds));
+  const completed = new Set(completionRows.map((c) => `${c.enrolmentId}:${c.resourceId}`));
+
   const attemptRows = await db
     .select()
     .from(attempts)
@@ -203,6 +233,9 @@ export async function coursesProgress(
       assessments: ofCourse,
       submitted: new Set(
         ownAttempts.filter((a) => a.status !== 'IN_PROGRESS').map((a) => a.assessmentId),
+      ),
+      unfinished: new Set(
+        required.filter((r) => !completed.has(`${enrolment.id}:${r.id}`)).map((r) => r.moduleId),
       ),
     });
     const open = enrolment.courseStatus === 'PUBLISHED' && enrolment.status === 'ACTIVE';

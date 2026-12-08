@@ -128,6 +128,26 @@ Branch `redesign/modern-ui` off `main`. **Not committed.** Requested by you: a m
 - **Note:** opening Notifications as Aisha marked her batch notice read (normal behaviour).
 - **Open:** The certificate "Download" cause is still unknown (React Router does not intercept plain links; the PDF is sent as an attachment).
 
+## After Sprint 11: course player layout and revised gating (2026-12-08)
+
+Requested by you, using a screenshot of a well-known course site as the reference for the layout. Its name, logo and colours were not copied.
+
+- **D-13 revised (your answers, 2026-12-08):**
+  - Before the course pre-assessment is submitted, the course page shows only that assessment, not the modules.
+  - A module post-assessment opens once its pre-assessment is submitted and every required lesson file in the module is marked complete.
+  - The course post-assessment also needs every required lesson in the course to be complete.
+  - Optional files (the ITI videos) do not count. The rule is enforced on the server (`attempts/rules.ts` `gating`, fed by `coursesProgress`), not only hidden in the page.
+- **Learner course page** (`LearnerCoursePage.tsx`, new `CoursePlayer.module.css`), full width:
+  - A dark course bar with the course title and a labelled progress ring.
+  - The current lesson on a dark stage: the video plays inline; a PDF or document gets an Open or Download card; an assessment gets a card with its status, result or lock reason and a Start or Continue link.
+  - A collapsible "Course content" list beside the stage: modules with a "done / total" count, rows that show whether each item is done, and the current row highlighted.
+  - Previous and Next links, and "Mark as complete" under the stage.
+  - Overview, Results and Certificate tabs.
+  - The address keeps the item shown (`?item=`), so a reload stays on it.
+  - Below 64rem the list moves under the player.
+  - The shell drops its page gutter for this page only (`data-layout='full'`).
+- **Not added**, because they are not in the approved scope: notes, announcements, reviews and ratings, learning reminders, sharing and lecture durations.
+
 ## After Sprint 11: five Nigerian ITI trade courses for staging (2026-12-08)
 
 Requested by you. Course content only; creates no users.

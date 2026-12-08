@@ -359,6 +359,15 @@ describe('gating and delivery (S5.1)', () => {
     expect(c.modules[0]?.topics[0]?.resources).toHaveLength(1);
     expect((await file()).statusCode).toBe(302);
     expect(states(c)[cpost.id]).toBe('LOCKED');
+    // D-13 revised: the module post-assessment also waits for the module's required lessons.
+    expect(c.assessments.find((a) => a.id === m1post.id)?.lockedReason).toBe(
+      'Complete the required lessons in this module first.',
+    );
+    const unread = await start(learner, m1post.id);
+    expect([unread.statusCode, code(unread.body)]).toEqual([409, 'assessment-locked']);
+    const done = await learner.as('PUT', `/api/v1/learner/resources/${resourceId}/completion`);
+    expect(done.statusCode).toBe(204);
+    expect(states(await view())[m1post.id]).toBe('AVAILABLE');
 
     await submitBlank(learner, m1post.id);
     expect(states(await view())[cpost.id]).toBe('AVAILABLE');
@@ -837,7 +846,7 @@ describe('progress (S6.1, S6.2)', () => {
 
 describe('scores, change, objectives and benchmarks (S6.3–S6.6)', () => {
   it('computes one learner’s figures from the latest graded attempts', async () => {
-    const { course, m1, objectiveId: a } = await newCourse();
+    const { course, m1, resourceId, objectiveId: a } = await newCourse();
     const b = (
       await ok<{ id: string }>(
         admin.as('POST', `/api/v1/admin/courses/${course.id}/objectives`, { statement: 'Report' }),
@@ -890,6 +899,9 @@ describe('scores, change, objectives and benchmarks (S6.3–S6.6)', () => {
       await ok(submit(learner, attempt.id));
     };
     await answer(pre.id, wrong.id, true); // 1/3
+    expect(
+      (await learner.as('PUT', `/api/v1/learner/resources/${resourceId}/completion`)).statusCode,
+    ).toBe(204);
     await answer(post.id, right.id, false); // 2/3
     const figures = () =>
       ok<LearnerPerformance>(
@@ -976,7 +988,7 @@ describe('scores, change, objectives and benchmarks (S6.3–S6.6)', () => {
     });
     expect(all.summary).toEqual({
       learners: 2,
-      averageProgress: '33.00', // 66 and 0
+      averageProgress: '50.00', // 100 (lesson, pre, post) and 0
       averagePre: '33.33',
       averagePost: '100.00',
       averageChange: '+66.67',
@@ -1271,16 +1283,17 @@ describe('AI analysis (S7.1–S7.5)', () => {
   });
 
   it('finishing the course queues one automatic analysis the learner sees without review (D-05 revised)', async () => {
-    const { course, objectiveId } = await newCourse();
+    const { course, resourceId, objectiveId } = await newCourse();
     const { items } = questions(objectiveId);
     const pre = await published(course.id, 'COURSE_PRE', items);
     const post = await published(course.id, 'COURSE_POST', items);
     const { course: next } = await newCourse();
     const learner = await newLearner(course.id);
-    for (const a of [pre, post]) {
-      const { attempt } = await startOk(learner, a.id);
-      await ok(submit(learner, attempt.id));
-    }
+    await submitBlank(learner, pre.id);
+    expect(
+      (await learner.as('PUT', `/api/v1/learner/resources/${resourceId}/completion`)).statusCode,
+    ).toBe(204);
+    await submitBlank(learner, post.id);
     const jobs = { send: () => Promise.resolve(), stop: () => Promise.resolve() };
     const mine = () =>
       database.db.select().from(aiAnalyses).where(eq(aiAnalyses.enrolmentId, learner.enrolmentId));
@@ -1482,15 +1495,16 @@ describe('certificates (S8.3, S8.4)', () => {
     const learner = await newLearner(course.id);
     const other = await newLearner(course.id);
 
+    // The post-assessment stays locked until the required lesson is complete (D-13 revised).
     expect(await myCourse(learner, course.id)).toMatchObject({
       progress: { done: 0, total: 2, percent: 0 },
-      openAssessments: 1,
+      openAssessments: 0,
       certificate: null,
     });
-    expect((await pass(learner, post.id, correctOptionId)).latest?.result?.passed).toBe(true);
-    expect((await myCourse(learner, course.id)).certificate).toBeNull();
-
+    // D-13 revised: the post-assessment opens once the required lessons are complete.
     await mark(learner, resourceId, true);
+    expect((await myCourse(learner, course.id)).certificate).toBeNull();
+    expect((await pass(learner, post.id, correctOptionId)).latest?.result?.passed).toBe(true);
     const mine = await myCourse(learner, course.id);
     expect(mine).toMatchObject({ progress: { percent: 100 }, openAssessments: 0 });
     expect(mine.certificate).toMatchObject({
@@ -1688,6 +1702,9 @@ describe('dashboards (S8.1, S8.2)', () => {
         }),
       );
     }
+    expect(
+      (await one.as('PUT', `/api/v1/learner/resources/${a.resourceId}/completion`)).statusCode,
+    ).toBe(204);
     const { attempt } = await startOk(one, post.id);
     const [q1, q2] = attempt.items;
     await ok(
@@ -1695,9 +1712,6 @@ describe('dashboards (S8.1, S8.2)', () => {
     );
     await ok(save(one, attempt.id, q2?.id ?? '', { type: 'TRUE_FALSE', value: false }));
     await ok(submit(one, attempt.id));
-    expect(
-      (await one.as('PUT', `/api/v1/learner/resources/${a.resourceId}/completion`)).statusCode,
-    ).toBe(204);
     // An answered descriptive question waits for an Admin; a blank one is marked 0 at once.
     const waiting = await startOk(two, pre.id);
     const text = waiting.attempt.items[2];

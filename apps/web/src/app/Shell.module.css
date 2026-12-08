@@ -317,6 +317,16 @@
   padding: 0 var(--space-4);
 }
 
+/* A page that lays out its own full-width frame (the learner course player). */
+.main:has(> .content > [data-layout='full']) {
+  padding-top: 0;
+}
+
+.content:has(> [data-layout='full']) {
+  max-width: none;
+  padding: 0;
+}
+
 /* Page entrance: the page fades up, then its first sections follow in turn. */
 .content > * {
   animation: el-rise var(--duration-slow) var(--easing-emphasised) both;

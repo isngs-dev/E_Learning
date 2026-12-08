@@ -150,13 +150,16 @@ test.describe('taking assessments', () => {
     const l = learner.page;
 
     await l.goto(`/learner/courses/${courseId}`);
-    await expect(l.getByText('Submit “Starting point” first.').first()).toBeVisible();
-    await expect(l.getByRole('heading', { name: 'Extinguishers' })).toHaveCount(0);
-    await expect(l.getByRole('list', { name: 'After the modules' })).toContainText('Locked');
+    // D-13 revised: until the pre-assessment is submitted only it is shown, not the modules.
+    const content = l.getByRole('complementary', { name: 'Course content' });
+    await expect(l.getByRole('heading', { level: 2, name: 'Starting point' })).toBeVisible();
+    await expect(content).toContainText('Submit the pre-assessment to see the 1 module');
+    await expect(content.getByRole('button', { name: /Module 1: Fire safety/ })).toHaveCount(0);
+    await expect(content).not.toContainText('Final check');
     await expectNoAccessibilityViolations(l);
     await expectNoHorizontalScroll(l);
 
-    await l.getByRole('link', { name: 'Start Starting point' }).click();
+    await l.getByRole('link', { name: 'Start assessment Starting point' }).click();
     await expect(l.getByRole('heading', { level: 1, name: 'Starting point' })).toBeVisible();
     await expect(
       l.getByText('Time limit: 30 minutes, counted from when you start.', { exact: false }),
@@ -195,8 +198,9 @@ test.describe('taking assessments', () => {
     await expectNoAccessibilityViolations(l);
 
     await l.getByRole('link', { name: `Fire Safety ${tag}` }).click();
-    await expect(l.getByRole('heading', { name: 'Extinguishers' })).toBeVisible();
-    await expect(l.getByRole('link', { name: 'Start Final check' })).toBeVisible();
+    await expect(content.getByRole('button', { name: /Module 1: Fire safety/ })).toBeVisible();
+    // No required lessons in this course, so the final assessment opens straight away.
+    await expect(l.getByRole('link', { name: 'Start assessment Final check' })).toBeVisible();
     await expectNoAccessibilityViolations(l);
     await learner.context.close();
   });
@@ -396,13 +400,22 @@ test.describe('progress and performance', () => {
     await take(pre); // blank: 0 of 1
     await l.reload();
     await expect(progress).toContainText('1 of 3 done · 33%');
+    // The reload keeps the pre-assessment on screen; the lesson is opened from the list.
+    await l
+      .getByRole('complementary', { name: 'Course content' })
+      .getByRole('link', { name: /Warden duties/ })
+      .click();
     const done = l.getByRole('checkbox', { name: 'Completed: Warden duties' });
     await expect(done).not.toBeChecked();
     // Keyboard: Space toggles the checkbox.
     await done.focus();
     await l.keyboard.press('Space');
     await expect(progress).toContainText('2 of 3 done · 66%');
-    await expect(l.getByText('1 of 1 done · 100%')).toBeVisible();
+    await expect(
+      l
+        .getByRole('complementary', { name: 'Course content' })
+        .getByRole('button', { name: /Module 1: Fire safety 1 \/ 1 done/ }),
+    ).toBeVisible();
     await expectNoAccessibilityViolations(l);
     await expectNoHorizontalScroll(l);
     await l.reload();
@@ -481,6 +494,7 @@ test.describe('progress and performance', () => {
     ).toBeVisible();
     await expect(ai).toContainText('The learner can see it.');
     await l.reload();
+    await l.getByRole('tab', { name: 'Results' }).click();
     const suggestions = l.getByRole('region', { name: 'Study suggestions' });
     await expect(suggestions).toContainText('checked by an administrator');
     await expect(suggestions).toContainText('Revisit the warden duties notes');
@@ -526,9 +540,14 @@ test.describe('dashboards and certificates', () => {
     await l.goto('/learner/courses');
     const card = l.getByRole('listitem').filter({ hasText: title });
     await expect(card).toContainText('Progress 0% · 0 of 2 done');
-    await expect(card).toContainText('1 assessment to take');
+    // D-13 revised: the post-assessment opens once the required lesson is complete.
+    await expect(card).toContainText('No assessments to take right now');
     await expectNoAccessibilityViolations(l);
     await expectNoHorizontalScroll(l);
+    await card.getByRole('link', { name: title }).click();
+    await l.getByRole('checkbox', { name: 'Completed: Recovery position' }).focus();
+    await l.keyboard.press('Space');
+    await expect(l.getByRole('region', { name: 'Your progress' })).toContainText('1 of 2 done');
 
     // Pass the post-assessment through the API (attempt screens are covered above).
     const view = await api<{ attempt: { id: string; items: { id: string }[] } }>(
@@ -544,14 +563,13 @@ test.describe('dashboards and certificates', () => {
     );
     await api(l.request, 'post', `/api/v1/learner/attempts/${view.attempt.id}/submit`);
 
-    await card.getByRole('link', { name: title }).click();
-    const certificate = l.getByRole('region', { name: /^Certificate/ });
-    await expect(certificate).toContainText('passed the final course assessment');
+    await l.reload();
+    await l.getByRole('tab', { name: 'Results' }).click();
     const results = l.getByRole('region', { name: 'Your results' });
     await expect(results).toContainText('Use the right extinguisher');
     await expect(results).toContainText('Strength');
-    await l.getByRole('checkbox', { name: 'Completed: Recovery position' }).focus();
-    await l.keyboard.press('Space');
+    await l.getByRole('tab', { name: 'Certificate' }).click();
+    const certificate = l.getByRole('region', { name: /^Certificate/ });
     await expect(certificate).toContainText('Issued');
     const reference = /EL(-[0-9A-Z]{4}){3}/.exec((await certificate.textContent()) ?? '')?.[0];
     expect(reference).toBeDefined();

@@ -152,8 +152,12 @@ test.describe('courses', () => {
     await expect(
       learner.getByRole('heading', { level: 1, name: 'Workplace Safety Basics' }),
     ).toBeVisible();
-    await expect(learner.getByRole('heading', { name: 'Spotting hazards' })).toBeVisible();
-    await expect(learner.getByRole('button', { name: 'Play video' })).toBeVisible();
+    // The player opens on the first required lesson file; the video is listed beside it.
+    await expect(learner.getByRole('heading', { name: '1.1 Spotting hazards' })).toBeVisible();
+    const video = learner
+      .getByRole('complementary', { name: 'Course content' })
+      .getByRole('link', { name: /Walkthrough video/ });
+    await expect(video).toBeVisible();
     await expectNoAccessibilityViolations(learner);
     await expectNoHorizontalScroll(learner);
 
@@ -165,6 +169,10 @@ test.describe('courses', () => {
     expect(file.status()).toBe(200);
     expect(file.headers()['content-type']).toBe('application/pdf');
     expect(Buffer.from(await file.body())).toEqual(pdf);
+
+    await video.click();
+    await expect(learner.getByLabel('Walkthrough video', { exact: true })).toBeVisible();
+    await expectNoAccessibilityViolations(learner);
 
     // Admin screens and APIs stay closed to the Learner.
     expect((await learner.request.get(`/api/v1/admin/courses/${courseId}`)).status()).toBe(403);
