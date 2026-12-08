@@ -110,7 +110,11 @@ export class ConfigError extends Error {
 }
 
 function parse<T>(schema: z.ZodType<T>, env: NodeJS.ProcessEnv): T {
-  const result = schema.safeParse(env);
+  // Dashboards keep whatever is pasted, including stray spaces and line breaks around a value.
+  const trimmed = Object.fromEntries(
+    Object.entries(env).map(([key, value]) => [key, value?.trim()]),
+  );
+  const result = schema.safeParse(trimmed);
   if (!result.success) {
     const problems = result.error.issues.map(
       (issue) => `${issue.path.join('.') || '(root)'}: ${issue.message}`,

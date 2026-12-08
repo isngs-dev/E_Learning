@@ -26,6 +26,21 @@ describe('loadConfig', () => {
     expect(config.WEB_DIST_DIR).toBeUndefined();
   });
 
+  it('ignores spaces and line breaks pasted around values', () => {
+    const config = loadConfig({
+      ...valid,
+      STORAGE_BUCKET: '  elearning-staging-content\n',
+      PUBLIC_ORIGIN: ' https://learning.example.com ',
+      NODE_ENV: 'production ',
+    });
+    expect(config.STORAGE_BUCKET).toBe('elearning-staging-content');
+    expect(config.PUBLIC_ORIGIN).toBe('https://learning.example.com');
+    expect(config.NODE_ENV).toBe('production');
+    expect(() => loadConfig({ ...valid, STORAGE_BUCKET: 'Elearning Content' })).toThrow(
+      /STORAGE_BUCKET/,
+    );
+  });
+
   it('accepts a PEM database CA certificate and rejects anything else', () => {
     const pem = '-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----';
     expect(loadConfig({ ...valid, DATABASE_CA_CERT: pem }).DATABASE_CA_CERT).toBe(pem);
