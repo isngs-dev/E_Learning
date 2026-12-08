@@ -15,7 +15,7 @@ import {
   type ObjectiveInputSchema,
   type PairingMode,
 } from '@elearning/contracts';
-import { and, asc, desc, eq, inArray, isNull, max, ne, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, max, or, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import type { z } from 'zod';
 import type { Database, Db } from '../../db/client.ts';
@@ -31,6 +31,7 @@ import {
 } from '../../db/schema/index.ts';
 import { AppError, type FieldError } from '../../lib/errors.ts';
 import { isUniqueViolation } from '../../lib/sql.ts';
+import { closeOpenAttempts } from '../attempts/service.ts';
 import { recordAudit } from '../audit/record.ts';
 import type { Actor } from '../courses/service.ts';
 import { publishProblems, type CheckItem } from './publish-check.ts';
@@ -514,23 +515,18 @@ export async function renameAssessment(
   });
 }
 
-/** Removes an assessment that was never published. It is archived, never deleted. */
+/**
+ * An Admin deletes an assessment, published or not (D-50). It is archived, never erased:
+ * its versions, attempts, results and audit trail stay on record. Learners stop seeing it
+ * and gating ignores it. Attempts still in progress are submitted with their saved answers.
+ * Its stage is free to set up again.
+ */
 export async function archiveAssessment(database: Database, actor: Actor, id: string) {
   await database.transaction(async ({ db }) => {
     const a = await lockAssessment(db, id);
-    const [published] = await db
-      .select({ id: assessmentVersions.id })
-      .from(assessmentVersions)
-      .where(and(eq(assessmentVersions.assessmentId, id), ne(assessmentVersions.status, 'DRAFT')));
-    if (published !== undefined) {
-      throw new AppError(
-        409,
-        'assessment-published',
-        'A published assessment can’t be removed, because learners may have taken it.',
-      );
-    }
+    const closedAttempts = await closeOpenAttempts(db, actor, id);
     await db.update(assessments).set({ archivedAt: new Date() }).where(eq(assessments.id, id));
-    await audit(db, actor, a, 'assessment.archived');
+    await audit(db, actor, a, 'assessment.archived', { closedAttempts });
   });
 }
 

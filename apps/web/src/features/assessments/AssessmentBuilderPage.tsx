@@ -231,17 +231,15 @@ export function AssessmentBuilderPage() {
             >
               Rename
             </Button>
-            {!everPublished && (
-              <Button
-                variant="secondary"
-                onPress={() => {
-                  setNotice(null);
-                  setConfirm('remove-assessment');
-                }}
-              >
-                Remove
-              </Button>
-            )}
+            <Button
+              variant="secondary"
+              onPress={() => {
+                setNotice(null);
+                setConfirm('remove-assessment');
+              }}
+            >
+              Delete
+            </Button>
             {isDraft ? (
               <Button
                 isPending={action.isPending && action.variables === 'publish'}
@@ -557,7 +555,7 @@ export function AssessmentBuilderPage() {
       </Dialog>
 
       <Dialog
-        title={confirm === 'copy-pre' ? 'Replace the questions?' : 'Remove this assessment?'}
+        title={confirm === 'copy-pre' ? 'Replace the questions?' : 'Delete this assessment?'}
         role="alertdialog"
         isOpen={confirm !== null}
         onOpenChange={(open) => {
@@ -567,7 +565,9 @@ export function AssessmentBuilderPage() {
         <p className={list.dialogText}>
           {confirm === 'copy-pre'
             ? 'Every question in this draft is replaced with a copy of the published pre-assessment’s questions.'
-            : 'The draft and its questions are removed. You can set up this stage again later.'}
+            : everPublished
+              ? 'Learners will no longer see or take it, and it no longer opens or holds back any content. Attempts and results already recorded are kept. Any attempt in progress is submitted with the answers saved so far. This can’t be undone, but you can set up this stage again.'
+              : 'The draft and its questions are deleted. You can set up this stage again later.'}
         </p>
         <DialogActions>
           <Button
@@ -585,7 +585,7 @@ export function AssessmentBuilderPage() {
               else remove.mutate();
             }}
           >
-            {confirm === 'copy-pre' ? 'Replace questions' : 'Remove assessment'}
+            {confirm === 'copy-pre' ? 'Replace questions' : 'Delete assessment'}
           </Button>
         </DialogActions>
       </Dialog>

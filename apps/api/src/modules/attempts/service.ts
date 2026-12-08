@@ -640,6 +640,37 @@ export async function expireOverdue(database: Database, learnerId?: string): Pro
   return expired;
 }
 
+/**
+ * Submits every attempt still in progress on an assessment an Admin is deleting (D-50),
+ * with the answers saved so far: as of its deadline when that has passed, otherwise now.
+ * Runs in the caller's transaction. Returns how many were submitted.
+ */
+export async function closeOpenAttempts(db: Db, actor: Actor, assessmentId: string) {
+  const open = await db
+    .select()
+    .from(attempts)
+    .where(and(eq(attempts.assessmentId, assessmentId), eq(attempts.status, 'IN_PROGRESS')))
+    .orderBy(asc(attempts.id))
+    .for('update');
+  const now = new Date();
+  for (const attempt of open) {
+    const at = isOverdue(attempt.deadlineAt, now) ? (attempt.deadlineAt ?? now) : now;
+    const pending = await finalize(db, attempt, at);
+    await recordAudit(db, actor, {
+      action: 'attempt.closed',
+      entityType: 'attempt',
+      entityId: attempt.id,
+      metadata: {
+        assessmentId,
+        attemptNo: attempt.attemptNo,
+        pending,
+        reason: 'assessment-deleted',
+      },
+    });
+  }
+  return open.length;
+}
+
 /** Submits once. Repeating a submission returns the same state and changes nothing. */
 export async function submitAttempt(database: Database, actor: Actor, attemptId: string) {
   const learnerId = actor.actorUserId;

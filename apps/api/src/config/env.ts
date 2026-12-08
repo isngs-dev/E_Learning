@@ -48,8 +48,8 @@ const ApiSchema = BaseSchema.extend({
   /** Set to true when running behind a trusted reverse proxy (e.g. Render). */
   TRUST_PROXY: booleanString,
   /**
-   * D-35 (revised 2026-12-07): two-step sign-in is optional for Admins, who are offered it
-   * with "Not now". Set true to make it compulsory.
+   * D-35 (revised 2026-12-07): two-step sign-in is optional for Admins, who set it up from
+   * Account (not offered at sign-in since 2026-12-08). Set true to make it compulsory.
    */
   ADMIN_MFA_REQUIRED: z
     .enum(['true', 'false'])

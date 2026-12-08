@@ -374,6 +374,41 @@ describe('gating and delivery (S5.1)', () => {
   });
 });
 
+describe('deleting an assessment (D-50)', () => {
+  it('keeps attempts and results, submits attempts in progress and hides it from learners', async () => {
+    const { course, objectiveId } = await newCourse();
+    const { items } = questions(objectiveId);
+    const pre = await published(course.id, 'COURSE_PRE', items);
+    const finished = await newLearner(course.id);
+    const midway = await newLearner(course.id);
+    await submitBlank(finished, pre.id);
+    const { attempt } = await startOk(midway, pre.id);
+
+    const res = await admin.as('POST', `/api/v1/admin/assessments/${pre.id}/archive`);
+    expect(res.statusCode).toBe(204);
+
+    // Nothing is erased: both attempts are kept, the open one submitted and graded.
+    const rows = await database.db.select().from(attempts).where(eq(attempts.assessmentId, pre.id));
+    expect(rows.map((r) => r.status).sort()).toEqual(['GRADED', 'GRADED']);
+    expect(rows.find((r) => r.id === attempt.id)?.submittedAt).not.toBeNull();
+    for (const row of rows) {
+      const [result] = await database.db
+        .select()
+        .from(attemptResults)
+        .where(eq(attemptResults.attemptId, row.id));
+      expect(result).toBeDefined();
+    }
+    expect(await auditCount('attempt.closed')).toBeGreaterThanOrEqual(1);
+
+    // Learners no longer see it, it no longer gates the modules, and it takes no answers.
+    const c = await ok<LearnerCourse>(midway.as('GET', `/api/v1/learner/courses/${course.id}`));
+    expect(c.assessments).toHaveLength(0);
+    expect(c.modules.every((m) => !m.locked)).toBe(true);
+    const late = await save(midway, attempt.id, attempt.items[0]?.id ?? '', null);
+    expect(late.statusCode).toBe(409);
+  });
+});
+
 describe('taking an assessment (S5.2, S5.3)', () => {
   it('starts once, hides answer keys, saves answers and submits exactly once', async () => {
     const { course, objectiveId } = await newCourse();

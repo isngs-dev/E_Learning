@@ -179,6 +179,17 @@ test.describe('assessment authoring', () => {
     await expect(history).toContainText('Published');
     await expectNoAccessibilityViolations(page);
     await expectNoHorizontalScroll(page);
+
+    // D-50: a published assessment can be deleted; its records are kept.
+    await page.getByRole('button', { name: 'Delete', exact: true }).click();
+    const confirm = page.getByRole('alertdialog', { name: 'Delete this assessment?' });
+    await expect(confirm).toContainText('Attempts and results already recorded are kept.');
+    await expectNoAccessibilityViolations(page);
+    await confirm.getByRole('button', { name: 'Delete assessment' }).click();
+    await expect(page).toHaveURL(/\/assessments$/);
+    await expect(page.getByRole('heading', { level: 1, name: 'Assessments' })).toBeVisible();
+    // The stage is free to set up again.
+    await expect(page.getByRole('button', { name: 'Set up Course pre-assessment' })).toBeVisible();
   });
 
   test('a post-assessment reuses the pre-assessment questions and a KRA is added', async ({

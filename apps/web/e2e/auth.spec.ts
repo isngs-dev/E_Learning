@@ -96,7 +96,7 @@ test.describe('sign in', () => {
 test.describe('Admin two-step sign-in set-up (S9.1)', () => {
   test.use({ storageState: ADMIN_STATE });
 
-  test('a new Admin is offered two-step sign-in, can skip it and set it up later', async ({
+  test('a new Admin lands on the Admin screens and can set up two-step sign-in from Account', async ({
     page,
     browser,
   }, testInfo) => {
@@ -120,20 +120,19 @@ test.describe('Admin two-step sign-in set-up (S9.1)', () => {
     await newAdmin.getByLabel('Password', { exact: true }).fill(password);
     await newAdmin.getByRole('button', { name: 'Sign in' }).click();
 
+    // No set-up screen after sign-in (D-35, 2026-12-08): the page asked for opens.
     const heading = newAdmin.getByRole('heading', { level: 1, name: 'Set up two-step sign-in' });
-    await expect(heading).toBeVisible();
-    await expect(newAdmin.getByRole('navigation', { name: 'Main' })).toHaveCount(0);
-    await newAdmin.getByRole('button', { name: 'Not now' }).click();
     await expect(newAdmin.getByRole('heading', { level: 1, name: 'Users' })).toBeVisible();
-
-    // Skipping lasts for the tab: a reload keeps the Admin screens.
-    await newAdmin.reload();
-    await expect(newAdmin.getByRole('heading', { level: 1, name: 'Users' })).toBeVisible();
+    await expect(heading).toHaveCount(0);
 
     await newAdmin.goto('/admin/account');
     await expect(newAdmin.getByText('Off. Add a code')).toBeVisible();
     await newAdmin.getByRole('button', { name: 'Set up two-step sign-in' }).click();
     await expect(heading).toBeVisible();
+    // Cancel goes back to Account; set-up starts again from there.
+    await newAdmin.getByRole('button', { name: 'Cancel' }).click();
+    await expect(newAdmin.getByText('Off. Add a code')).toBeVisible();
+    await newAdmin.getByRole('button', { name: 'Set up two-step sign-in' }).click();
     await newAdmin.getByLabel('Password', { exact: true }).fill(password);
     await newAdmin.getByRole('button', { name: 'Continue' }).click();
 

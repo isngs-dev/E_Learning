@@ -295,8 +295,12 @@ describe('assessment stages (S4.2)', () => {
     expect((await asAdmin('GET', `/api/v1/admin/assessments/${pre.id}`)).statusCode).toBe(404);
     const objective = await newObjective(course.id);
     const published = await publishedWith(course.id, 'COURSE_PRE', [singleChoice([objective.id])]);
-    const refused = await asAdmin('POST', `/api/v1/admin/assessments/${published.id}/archive`);
-    expect(refused.statusCode).toBe(409);
+    // D-50: a published one can be deleted too; it is archived, not erased.
+    const deleted = await asAdmin('POST', `/api/v1/admin/assessments/${published.id}/archive`);
+    expect(deleted.statusCode).toBe(204);
+    expect((await asAdmin('GET', `/api/v1/admin/assessments/${published.id}`)).statusCode).toBe(
+      404,
+    );
   });
 });
 

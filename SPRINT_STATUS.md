@@ -128,6 +128,26 @@ Branch `redesign/modern-ui` off `main`. **Not committed.** Requested by you: a m
 - **Note:** opening Notifications as Aisha marked her batch notice read (normal behaviour).
 - **Open:** The certificate "Download" cause is still unknown (React Router does not intercept plain links; the PDF is sent as an attachment).
 
+## After Sprint 11: no two-step set-up screen after Admin sign-in (2026-12-08)
+
+Requested by you; D-35 updated.
+
+- After signing in, an Admin without two-step sign-in now goes straight to the page they asked for (the dashboard by default). The set-up screen no longer appears.
+- They can still set it up from **Account → Set up two-step sign-in**; the button that leaves set-up is now "Cancel".
+- With `ADMIN_MFA_REQUIRED=true` set-up stays compulsory, unchanged: the server still refuses Admin routes until it is done.
+- **Tests:** the auth E2E test now checks a new Admin lands on the Admin screens, then sets it up from Account.
+
+## After Sprint 11: deleting published assessments (2026-12-08)
+
+Requested by you; your answer recorded as **D-50**.
+
+- An Admin can now delete any assessment from its builder page: **Delete**, then confirm. Before, only drafts could be removed.
+- It is archived, never erased: versions, attempts, results and audit records stay. Learners stop seeing it and it no longer gates content. The stage can be set up again.
+- Any attempt in progress is submitted with its saved answers (`closeOpenAttempts`, audited as `attempt.closed`). Written answers still waiting are marked as usual.
+- **Limitation:** reports and the learner's results show live assessments only, so the results of a deleted assessment are no longer shown on screen. They are kept in the database.
+- **Tests:** a new integration test covers deleting a published pre-assessment that one learner has finished and another is midway through. The existing test now expects a published assessment to be deletable. The builder E2E test deletes a published assessment.
+- **Results (2026-12-08):** format, lint and typecheck clean; unit 152/152; integration 113/113; production build OK. E2E: `assessments.spec.ts` 9 passed, 1 skipped (desktop, tablet and mobile). In the full run before the final change the rest of the suite passed; only that spec's last check failed, and it has been fixed.
+
 ## After Sprint 11: course player layout and revised gating (2026-12-08)
 
 Requested by you, using a screenshot of a well-known course site as the reference for the layout. Its name, logo and colours were not copied.

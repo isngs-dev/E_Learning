@@ -24,7 +24,7 @@ function keyOf(totpUri: string): string {
 
 /**
  * D-35: sets up an authenticator app. When two-step sign-in is compulsory there is no
- * `onSkip` and the server refuses Admin routes until it is done; otherwise "Not now" skips it.
+ * `onSkip` and the server refuses Admin routes until it is done; otherwise Account opens it and "Cancel" goes back.
  */
 export function TwoFactorSetup({ onSkip }: { onSkip?: () => void }) {
   const queryClient = useQueryClient();
@@ -51,7 +51,7 @@ export function TwoFactorSetup({ onSkip }: { onSkip?: () => void }) {
         description={
           onSkip === undefined
             ? 'Admin accounts need a code from an authenticator app as well as the password. Set it up once; after that, sign-in asks for the code.'
-            : 'Protect your Admin account with a code from an authenticator app as well as the password. Set it up once; after that, sign-in asks for the code. You can do this later from Account.'
+            : 'Protect your Admin account with a code from an authenticator app as well as the password. Set it up once; after that, sign-in asks for the code.'
         }
       />
 
@@ -83,7 +83,7 @@ export function TwoFactorSetup({ onSkip }: { onSkip?: () => void }) {
               </Button>
               {onSkip !== undefined && (
                 <Button variant="secondary" onPress={onSkip}>
-                  Not now
+                  Cancel
                 </Button>
               )}
             </div>
@@ -176,7 +176,7 @@ export function TwoFactorSetup({ onSkip }: { onSkip?: () => void }) {
                 </Button>
                 {onSkip !== undefined && (
                   <Button variant="secondary" onPress={onSkip}>
-                    Not now
+                    Cancel
                   </Button>
                 )}
               </div>
