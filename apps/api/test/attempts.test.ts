@@ -4,6 +4,7 @@ import {
   type AdminAssessment,
   type AdminDashboard,
   type Certificate,
+  type LearnerCourseListResponse,
   type LearnerCourseSummary,
   type LearnerResults,
   type AiAnalysesResponse,
@@ -1171,7 +1172,7 @@ describe('AI analysis (S7.1–S7.5)', () => {
       ],
     });
     const [stored] = await database.db.select().from(aiAnalyses).where(eq(aiAnalyses.id, id));
-    expect(stored).toMatchObject({ promptVersion: 'v2', inputTokens: 10_000, outputTokens: 1_000 });
+    expect(stored).toMatchObject({ promptVersion: 'v3', inputTokens: 10_000, outputTokens: 1_000 });
     expect(stored?.inputHash).toMatch(/^[0-9a-f]{64}$/);
 
     const courseView = () =>
@@ -1377,6 +1378,92 @@ describe('AI analysis (S7.1–S7.5)', () => {
       learner.as('GET', `/api/v1/learner/courses/${course.id}`),
     );
     expect(later.insight?.nextCourses).toEqual([]);
+  });
+
+  it('finishing a module shows study suggestions; finishing the course suggests next courses on My courses (D-05, 2026-12-08)', async () => {
+    const { course, m1, resourceId, objectiveId } = await newCourse();
+    const { items } = questions(objectiveId);
+    const cpre = await published(course.id, 'COURSE_PRE', items);
+    const mpre = await published(course.id, 'MODULE_PRE', items, { moduleId: m1.id });
+    const mpost = await published(course.id, 'MODULE_POST', items, { moduleId: m1.id });
+    const cpost = await published(course.id, 'COURSE_POST', items);
+    const { course: next } = await newCourse();
+    const learner = await newLearner(course.id);
+    const jobs = { send: () => Promise.resolve(), stop: () => Promise.resolve() };
+    const pending = async () => {
+      // Other tests' finished attempts share the database; sweep until this learner's is queued.
+      for (let i = 0; i < 30; i += 1) {
+        const [row] = await database.db
+          .select()
+          .from(aiAnalyses)
+          .where(
+            and(eq(aiAnalyses.enrolmentId, learner.enrolmentId), eq(aiAnalyses.status, 'PENDING')),
+          );
+        if (row !== undefined) return row.id;
+        await queueCompletionAnalyses(database, jobs, settings);
+      }
+      throw new Error('nothing queued');
+    };
+    const picks = [{ code: next.code, reason: 'Builds on what you learned.' }];
+    const runIt = async (analysisId: string) => {
+      prompts.length = 0;
+      await runAnalysis(
+        {
+          database,
+          provider: provider({ outcome: 'OK', insight: { ...insight, nextCourses: picks }, usage }),
+          settings,
+          logger: silent,
+        },
+        { analysisId },
+      );
+      return prompts[0] ?? '';
+    };
+    const view = () => ok<LearnerCourse>(learner.as('GET', `/api/v1/learner/courses/${course.id}`));
+    const myCourses = () =>
+      ok<LearnerCourseListResponse>(learner.as('GET', '/api/v1/learner/courses'));
+
+    await submitBlank(learner, cpre.id);
+    await submitBlank(learner, mpre.id);
+    expect(
+      (await learner.as('PUT', `/api/v1/learner/resources/${resourceId}/completion`)).statusCode,
+    ).toBe(204);
+    await submitBlank(learner, mpost.id);
+
+    // Module finished: suggestions for that module, shown at once, no next courses.
+    const moduleSent = await runIt(await pending());
+    expect(moduleSent).toContain('"moment":"MODULE_FINISHED"');
+    expect(moduleSent).toContain('"finishedModule":"Module one"');
+    expect(moduleSent).not.toContain(next.code);
+    expect((await analysesOf(learner.enrolmentId)).items[0]).toMatchObject({
+      status: 'APPROVED',
+      automatic: true,
+      module: 'Module one',
+    });
+    expect((await view()).insight).toMatchObject({
+      summary: insight.summary,
+      automatic: true,
+      module: 'Module one',
+      nextCourses: [],
+    });
+    expect((await myCourses()).suggestions).toEqual([]);
+
+    // Course finished: the summary replaces it and its next courses appear on My courses.
+    await submitBlank(learner, cpost.id);
+    const courseSent = await runIt(await pending());
+    expect(courseSent).toContain('"moment":"COURSE_FINISHED"');
+    expect(courseSent).toContain(next.code);
+    expect((await view()).insight).toMatchObject({ automatic: true, module: null });
+    expect((await myCourses()).suggestions).toEqual([
+      {
+        courseId: next.id,
+        code: next.code,
+        title: next.title,
+        summary: next.summary,
+        reason: 'Builds on what you learned.',
+      },
+    ]);
+    await newLearnerEnrolment(next.id, learner.user.id);
+    expect((await myCourses()).suggestions).toEqual([]);
   });
 });
 

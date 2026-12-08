@@ -494,8 +494,10 @@ test.describe('progress and performance', () => {
     ).toBeVisible();
     await expect(ai).toContainText('The learner can see it.');
     await l.reload();
-    await l.getByRole('tab', { name: 'Results' }).click();
+    // Shown on the Overview tab (open by default) and on Results.
     const suggestions = l.getByRole('region', { name: 'Study suggestions' });
+    await expect(suggestions).toContainText('Revisit the warden duties notes');
+    await l.getByRole('tab', { name: 'Results' }).click();
     await expect(suggestions).toContainText('checked by an administrator');
     await expect(suggestions).toContainText('Revisit the warden duties notes');
     await expectNoAccessibilityViolations(l);
@@ -563,7 +565,33 @@ test.describe('dashboards and certificates', () => {
     );
     await api(l.request, 'post', `/api/v1/learner/attempts/${view.attempt.id}/submit`);
 
+    // The course summary as the worker stores it once the course is finished (D-05 revised; no
+    // provider is called in E2E), suggesting another published course.
+    const nextTitle = `Manual Handling ${tag}`;
+    const { courseId: nextId } = await publishedCourse(page.request, nextTitle);
+    const [nextCourse] = await sql<{ code: string }>(`select code from courses where id = $1`, [
+      nextId,
+    ]);
+    await sql(
+      `insert into ai_analyses (enrolment_id, trigger_attempt_id, status, completed_at, reviewed_at, model, prompt_version, insight)
+       select enrolment_id, id, 'APPROVED', now(), now(), 'claude-haiku-5-5', 'v3', $2 from attempts where id = $1`,
+      [
+        view.attempt.id,
+        JSON.stringify({
+          summary: 'You moved from guessing to choosing the right first aid steps.',
+          strengths: ['The recovery position'],
+          weaknesses: [],
+          recommendations: [],
+          nextCourses: [{ code: nextCourse?.code, reason: 'Lifting safely builds on first aid.' }],
+        }),
+      ],
+    );
+
     await l.reload();
+    const summary = l.getByRole('region', { name: 'Your course summary' });
+    await expect(summary).toContainText('You moved from guessing');
+    await expect(summary).toContainText('not been checked by an administrator');
+    await expect(summary.getByRole('link', { name: nextTitle })).toBeVisible();
     await l.getByRole('tab', { name: 'Results' }).click();
     const results = l.getByRole('region', { name: 'Your results' });
     await expect(results).toContainText('Use the right extinguisher');
@@ -581,6 +609,11 @@ test.describe('dashboards and certificates', () => {
     await l.goto('/learner/courses');
     await expect(card).toContainText('Certificate issued');
     await expect(card).toContainText('No assessments to take right now');
+    const recommended = l.getByRole('region', { name: 'Recommended next courses' });
+    await expect(recommended).toContainText('Lifting safely builds on first aid.');
+    await expect(recommended.getByRole('link', { name: nextTitle })).toBeVisible();
+    await expectNoAccessibilityViolations(l);
+    await expectNoHorizontalScroll(l);
 
     // Public check, signed out (D-25).
     const visitorContext = await browser.newContext({ storageState: { cookies: [], origins: [] } });

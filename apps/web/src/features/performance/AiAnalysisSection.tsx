@@ -30,9 +30,11 @@ const day = (iso: string | null) => (iso === null ? '' : dateFormat.format(new D
 
 function Details({ analysis }: { analysis: AiAnalysis }) {
   const parts = [
-    analysis.automatic
-      ? `Generated automatically when the learner finished the course, on ${day(analysis.requestedAt)}`
-      : `Requested ${analysis.requestedBy === null ? '' : `by ${analysis.requestedBy} `}on ${day(analysis.requestedAt)}`,
+    analysis.module !== null
+      ? `Generated automatically when the learner finished ${analysis.module}, on ${day(analysis.requestedAt)}`
+      : analysis.automatic
+        ? `Generated automatically when the learner finished the course, on ${day(analysis.requestedAt)}`
+        : `Requested ${analysis.requestedBy === null ? '' : `by ${analysis.requestedBy} `}on ${day(analysis.requestedAt)}`,
     ...(analysis.model === null ? [] : [analysis.model]),
     ...(analysis.costUsd === '0.0000' ? [] : [`estimated cost $${analysis.costUsd}`]),
   ];

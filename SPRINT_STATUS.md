@@ -128,6 +128,18 @@ Branch `redesign/modern-ui` off `main`. **Not committed.** Requested by you: a m
 - **Note:** opening Notifications as Aisha marked her batch notice read (normal behaviour).
 - **Open:** The certificate "Download" cause is still unknown (React Router does not intercept plain links; the PDF is sent as an attachment).
 
+## After Sprint 11: AI suggestions during and after a course (2026-12-08)
+
+Requested by you; your answers recorded as a revision of **D-05**.
+
+- **Why nothing showed:** on staging AI is switched off (`AI_ENABLED=false`, no Anthropic key on the worker; D-19). That needs your action in the Render dashboard, after the data-processing terms are accepted. Until then none of the below appears there.
+- **During the course:** when a learner's module post-assessment is graded, AI writes study suggestions for that module (prompt v3, `moment: MODULE_FINISHED`). The learner sees them at once as "Study suggestions after <module>", labelled as unchecked AI advice. No course suggestions at this point.
+- **After the course:** the course summary now sits at the top of the course **Overview** tab (still on Results too). Its suggested courses are listed under **Recommended next courses** on My courses, linking to the catalogue; joined or unpublished courses drop out.
+- Admin's AI section names the module an automatic analysis was written for.
+- The sweep skips archived assessments, and learners whose analysis is still being prepared (they no longer take up the sweep's 20 slots).
+- **Cost:** one extra small request per graded module post-assessment attempt (Claude Haiku 5.5, well under a cent each), inside the same `AI_MONTHLY_BUDGET_USD` cap.
+- **Tests:** integration test for a module-finish analysis (moment, module title, no catalogue, shown at once) and course-finish suggestions on My courses; the E2E tests check the Overview panel and the My courses section, with accessibility checks.
+
 ## After Sprint 11: no two-step set-up screen after Admin sign-in (2026-12-08)
 
 Requested by you; D-35 updated.

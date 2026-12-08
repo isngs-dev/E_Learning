@@ -45,8 +45,10 @@ export const AiAnalysisSchema = z.object({
   model: z.string().nullable(),
   /** Estimated cost in US dollars, e.g. "0.0012". */
   costUsd: z.string(),
-  /** Generated when the learner finished the course and shown to them without review (D-05 revised). */
+  /** Generated when the learner finished a module or the course, shown without review (D-05 revised). */
   automatic: z.boolean(),
+  /** Automatic analyses written when the learner finished a module: that module's title. */
+  module: z.string().nullable(),
   insight: AiInsightSchema.nullable(),
 });
 
@@ -68,10 +70,12 @@ export const NextCourseSchema = z.object({
   reason: z.string(),
 });
 
-/** An approved (or automatic course-completion) analysis as the learner sees it. */
+/** An approved (or automatic) analysis as the learner sees it. */
 export const LearnerInsightSchema = AiInsightSchema.extend({
   approvedAt: timestamp,
   automatic: z.boolean(),
+  /** Set when it was written after the learner finished this module (course still going on). */
+  module: z.string().nullable(),
   nextCourses: z.array(NextCourseSchema),
 });
 

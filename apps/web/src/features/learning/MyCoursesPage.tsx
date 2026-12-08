@@ -118,6 +118,37 @@ export function MyCoursesPage() {
           ))}
         </ul>
       )}
+
+      {courses.data !== undefined && courses.data.suggestions.length > 0 && (
+        <section aria-labelledby="suggested-heading">
+          <h2 id="suggested-heading" className={styles.sectionTitle}>
+            Recommended next courses
+          </h2>
+          <p className={styles.muted}>
+            Suggested by AI from your results when you finished a course. Not checked by an
+            administrator.
+          </p>
+          <ul className={styles.courseGrid}>
+            {courses.data.suggestions.map((course) => (
+              <li key={course.courseId} className={styles.courseCard}>
+                <CourseCover code={course.code} />
+                <div className={styles.cardBody}>
+                  <h3 className={styles.courseTitle}>
+                    <Link
+                      to={`/learner/catalogue#course-${course.code}`}
+                      className={styles.cardLink}
+                    >
+                      {course.title}
+                    </Link>
+                  </h3>
+                  <p className={styles.code}>{course.code}</p>
+                  <p className={styles.cardSummary}>{course.reason}</p>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
     </div>
   );
 }

@@ -20,7 +20,7 @@ import {
   XIcon,
 } from '@phosphor-icons/react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Tab, TabList, TabPanel, Tabs } from 'react-aria-components';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { Banner } from '../../design-system/components/Banner.tsx';
@@ -579,6 +579,7 @@ function CoursePlayer({ data }: { data: LearnerCourse }) {
               </Tab>
             </TabList>
             <TabPanel id="overview" className={cx(styles.tabPanel)}>
+              {data.insight !== null && <InsightPanel insight={data.insight} />}
               {data.summary !== '' && <p className={styles.summary}>{data.summary}</p>}
               <dl className={styles.facts}>
                 <div>
@@ -617,20 +618,7 @@ function CoursePlayer({ data }: { data: LearnerCourse }) {
             </TabPanel>
             <TabPanel id="results" className={cx(styles.tabPanel)}>
               <MyResults courseId={data.id} />
-              {data.insight !== null && (
-                <section className={styles.panel} aria-labelledby="insight-heading">
-                  <h3 id="insight-heading" className={styles.subheading}>
-                    {data.insight.automatic ? 'Your course summary' : 'Study suggestions'}
-                  </h3>
-                  <p className={styles.muted}>
-                    {data.insight.automatic
-                      ? `Written by AI from your starting and final results when you finished the course, on ${dateFormat.format(new Date(data.insight.approvedAt))}. It has not been checked by an administrator.`
-                      : `Written by AI from your graded answers and checked by an administrator on ${dateFormat.format(new Date(data.insight.approvedAt))}.`}{' '}
-                    Suggestions only: they do not change your marks or results.
-                  </p>
-                  <InsightView insight={data.insight} linkCourses />
-                </section>
-              )}
+              {data.insight !== null && <InsightPanel insight={data.insight} />}
             </TabPanel>
             <TabPanel id="certificate" className={cx(styles.tabPanel)}>
               <CertificatePanel
@@ -646,6 +634,38 @@ function CoursePlayer({ data }: { data: LearnerCourse }) {
 }
 
 /** The collapsible module list beside the player. */
+/** AI advice for this course (D-05): on the Overview and Results tabs. Advisory only. */
+function InsightPanel({ insight }: { insight: NonNullable<LearnerCourse['insight']> }) {
+  const headingId = useId();
+  const on = dateFormat.format(new Date(insight.approvedAt));
+  const [heading, note] =
+    insight.module !== null
+      ? [
+          `Study suggestions after ${insight.module}`,
+          `Written by AI from your results when you finished ${insight.module}, on ${on}. It has not been checked by an administrator.`,
+        ]
+      : insight.automatic
+        ? [
+            'Your course summary',
+            `Written by AI from your starting and final results when you finished the course, on ${on}. It has not been checked by an administrator.`,
+          ]
+        : [
+            'Study suggestions',
+            `Written by AI from your graded answers and checked by an administrator on ${on}.`,
+          ];
+  return (
+    <section className={styles.panel} aria-labelledby={headingId}>
+      <h3 id={headingId} className={styles.subheading}>
+        {heading}
+      </h3>
+      <p className={styles.muted}>
+        {note} Suggestions only: they do not change your marks or results.
+      </p>
+      <InsightView insight={insight} linkCourses />
+    </section>
+  );
+}
+
 function CourseContent({
   data,
   items,

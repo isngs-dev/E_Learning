@@ -84,7 +84,7 @@ test.describe('user administration', () => {
     await learner.getByLabel('Email address').fill(email);
     await learner.getByLabel('Password', { exact: true }).fill(password);
     await learner.getByRole('button', { name: 'Sign in' }).click();
-    await learner.getByRole('button', { name: 'Not now' }).click();
+    // No two-step set-up screen after sign-in (D-35, 2026-12-08).
     await expect(learner).toHaveURL(/\/admin\/dashboard$/);
     await expect(learner.getByRole('heading', { level: 1, name: 'Dashboard' })).toBeVisible();
 

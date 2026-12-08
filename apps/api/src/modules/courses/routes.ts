@@ -22,6 +22,7 @@ import { z } from 'zod';
 import type { Database } from '../../db/client.ts';
 import type { JobQueue } from '../../jobs/queue.ts';
 import type { Storage } from '../../lib/storage.ts';
+import { suggestedCourses } from '../ai/service.ts';
 import { expireOverdue } from '../attempts/service.ts';
 import { auditContext, requireAuth } from '../identity/access.ts';
 import {
@@ -328,7 +329,10 @@ export const courseRoutes: FastifyPluginCallbackZod<CourseRouteOptions> = (
     async (request) => {
       const learnerId = requireAuth(request).user.id;
       await expireOverdue(database, learnerId);
-      return { items: await listLearnerCourses(database, learnerId) };
+      return {
+        items: await listLearnerCourses(database, learnerId),
+        suggestions: await suggestedCourses(database.db, learnerId),
+      };
     },
   );
 

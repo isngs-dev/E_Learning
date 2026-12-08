@@ -5,7 +5,7 @@ import type {
   LearnerInsight,
   NextCourse,
 } from '@elearning/contracts';
-import { and, asc, desc, eq, gte, inArray, lt, ne, notExists, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, isNull, lt, notExists, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import type { Logger } from 'pino';
 import type { Database, Db } from '../../db/client.ts';
@@ -19,6 +19,7 @@ import {
   courses,
   enrolments,
   learningObjectives,
+  modules,
   type StoredInsight,
   users,
 } from '../../db/schema/index.ts';
@@ -113,16 +114,29 @@ async function spentThisMonth(db: Db): Promise<number> {
 const requester = alias(users, 'requester');
 const reviewer = alias(users, 'reviewer');
 
+/** What started an automatic analysis: the finished attempt's assessment and its module. */
+const triggerAttempt = alias(attempts, 'trigger_attempt');
+const triggerAssessment = alias(assessments, 'trigger_assessment');
+const triggerModule = alias(modules, 'trigger_module');
+
 async function analyses(db: Db, where: ReturnType<typeof eq>, limit: number) {
   const rows = await db
-    .select({ a: aiAnalyses, requestedBy: requester.name, reviewedBy: reviewer.name })
+    .select({
+      a: aiAnalyses,
+      requestedBy: requester.name,
+      reviewedBy: reviewer.name,
+      module: triggerModule.title,
+    })
     .from(aiAnalyses)
     .leftJoin(requester, eq(requester.id, aiAnalyses.requestedBy))
     .leftJoin(reviewer, eq(reviewer.id, aiAnalyses.reviewedBy))
+    .leftJoin(triggerAttempt, eq(triggerAttempt.id, aiAnalyses.triggerAttemptId))
+    .leftJoin(triggerAssessment, eq(triggerAssessment.id, triggerAttempt.assessmentId))
+    .leftJoin(triggerModule, eq(triggerModule.id, triggerAssessment.moduleId))
     .where(where)
     .orderBy(desc(aiAnalyses.requestedAt), desc(aiAnalyses.id))
     .limit(limit);
-  return rows.map(({ a, requestedBy, reviewedBy }): AiAnalysis => ({
+  return rows.map(({ a, requestedBy, reviewedBy, module }): AiAnalysis => ({
     id: a.id,
     status: a.status,
     requestedAt: a.requestedAt.toISOString(),
@@ -134,6 +148,7 @@ async function analyses(db: Db, where: ReturnType<typeof eq>, limit: number) {
     model: a.model,
     costUsd: usd(a.costMicroUsd),
     automatic: a.triggerAttemptId !== null,
+    module,
     insight: a.insight === null ? null : withCourses(a.insight),
   }));
 }
@@ -308,7 +323,20 @@ export async function runAnalysis(deps: AnalysisDeps, job: AiAnalyseJob): Promis
   if (input.assessments.length === 0) {
     return finish({ status: 'FAILED', failure: 'NOTHING_TO_ANALYSE' });
   }
-  input.otherCourses = await otherCourses(db, row.enrolmentId);
+  if (row.triggerAttemptId !== null) {
+    const [trigger] = await db
+      .select({ stage: assessments.stage, module: modules.title })
+      .from(attempts)
+      .innerJoin(assessments, eq(assessments.id, attempts.assessmentId))
+      .leftJoin(modules, eq(modules.id, assessments.moduleId))
+      .where(eq(attempts.id, row.triggerAttemptId));
+    input.moment = trigger?.stage === 'MODULE_POST' ? 'MODULE_FINISHED' : 'COURSE_FINISHED';
+    input.finishedModule = trigger?.module ?? null;
+  }
+  // Next courses are suggested only on request or once the course is finished.
+  if (input.moment !== 'MODULE_FINISHED') {
+    input.otherCourses = await otherCourses(db, row.enrolmentId);
+  }
 
   const user = userPrompt(input);
   const provenance = {
@@ -337,9 +365,9 @@ export async function runAnalysis(deps: AnalysisDeps, job: AiAnalyseJob): Promis
       ...reply.insight,
       nextCourses: keepKnownCourses(reply.insight.nextCourses, input.otherCourses),
     };
-    // Course-completion analyses go straight to the learner (D-05 revised); others wait for review.
+    // Module and course completion analyses go straight to the learner (D-05 revised); others wait for review.
     if (row.triggerAttemptId !== null) {
-      deps.logger.info({ analysisId: row.id, ...usage }, 'AI course-completion analysis shown');
+      deps.logger.info({ analysisId: row.id, ...usage }, 'AI completion analysis shown');
       return finish({
         ...provenance,
         ...usage,
@@ -358,8 +386,8 @@ export async function runAnalysis(deps: AnalysisDeps, job: AiAnalyseJob): Promis
 const COMPLETION_WINDOW_MS = 7 * 24 * 60 * 60_000;
 
 /**
- * Worker sweep, every minute (D-05 revised): one automatic analysis for each graded, released
- * course post-assessment attempt, pass or fail. Nothing happens while AI is off or over budget.
+ * Worker sweep, every minute (D-05 revised 2026-12-08): one automatic analysis for each graded,
+ * released module or course post-assessment attempt, pass or fail. Nothing happens while AI is off or over budget.
  * Returns how many analyses were queued.
  */
 export async function queueCompletionAnalyses(
@@ -374,6 +402,11 @@ export async function queueCompletionAnalyses(
     .select({ id: aiAnalyses.id })
     .from(aiAnalyses)
     .where(eq(aiAnalyses.triggerAttemptId, attempts.id));
+  // One analysis in preparation per learner: the others wait for the next sweep.
+  const preparing = database.db
+    .select({ id: aiAnalyses.id })
+    .from(aiAnalyses)
+    .where(and(eq(aiAnalyses.enrolmentId, attempts.enrolmentId), eq(aiAnalyses.status, 'PENDING')));
   const finished = await database.db
     .select({ attemptId: attempts.id, enrolmentId: attempts.enrolmentId })
     .from(attempts)
@@ -382,13 +415,16 @@ export async function queueCompletionAnalyses(
     .innerJoin(enrolments, eq(enrolments.id, attempts.enrolmentId))
     .where(
       and(
-        eq(assessments.stage, 'COURSE_POST'),
+        inArray(assessments.stage, ['MODULE_POST', 'COURSE_POST']),
+        isNull(assessments.archivedAt),
         eq(attempts.status, 'GRADED'),
         eq(enrolments.status, 'ACTIVE'),
         gte(attemptResults.releasedAt, new Date(now.getTime() - COMPLETION_WINDOW_MS)),
         notExists(analysed),
+        notExists(preparing),
       ),
     )
+    .orderBy(asc(attemptResults.releasedAt))
     .limit(20);
   let queued = 0;
   for (const f of finished) {
@@ -545,6 +581,52 @@ export async function reviewAnalysis(
   return getAnalysis(database.db, id);
 }
 
+/** Courses the learner is taking or has completed are not suggested. */
+const notJoined = (db: Db, learnerId: string) =>
+  notExists(
+    db
+      .select({ id: enrolments.id })
+      .from(enrolments)
+      .where(
+        and(
+          eq(enrolments.courseId, courses.id),
+          eq(enrolments.learnerId, learnerId),
+          inArray(enrolments.status, ['ACTIVE', 'COMPLETED']),
+        ),
+      ),
+  );
+
+/** The AI's picks that are still published and not joined, in the AI's order. */
+async function stillOpen(
+  db: Db,
+  learnerId: string,
+  picks: readonly { code: string; reason: string }[],
+): Promise<NextCourse[]> {
+  if (picks.length === 0) return [];
+  const available = await db
+    .select({
+      courseId: courses.id,
+      code: courses.code,
+      title: courses.title,
+      summary: courses.summary,
+    })
+    .from(courses)
+    .where(
+      and(
+        inArray(
+          courses.code,
+          picks.map((p) => p.code),
+        ),
+        eq(courses.status, 'PUBLISHED'),
+        notJoined(db, learnerId),
+      ),
+    );
+  return picks.flatMap((pick): NextCourse[] => {
+    const course = available.find((c) => c.code === pick.code);
+    return course === undefined ? [] : [{ ...course, reason: pick.reason }];
+  });
+}
+
 /**
  * The latest approved or automatic analysis, as the learner sees it; null when there is none.
  * Suggested courses are shown only while published and not yet joined.
@@ -555,54 +637,55 @@ export async function learnerInsight(db: Db, enrolmentId: string): Promise<Learn
       insight: aiAnalyses.insight,
       reviewedAt: aiAnalyses.reviewedAt,
       triggerAttemptId: aiAnalyses.triggerAttemptId,
+      module: triggerModule.title,
       learnerId: enrolments.learnerId,
-      courseId: enrolments.courseId,
     })
     .from(aiAnalyses)
     .innerJoin(enrolments, eq(enrolments.id, aiAnalyses.enrolmentId))
+    .leftJoin(triggerAttempt, eq(triggerAttempt.id, aiAnalyses.triggerAttemptId))
+    .leftJoin(triggerAssessment, eq(triggerAssessment.id, triggerAttempt.assessmentId))
+    .leftJoin(triggerModule, eq(triggerModule.id, triggerAssessment.moduleId))
     .where(and(eq(aiAnalyses.enrolmentId, enrolmentId), eq(aiAnalyses.status, 'APPROVED')))
     .orderBy(desc(aiAnalyses.reviewedAt))
     .limit(1);
   if (row === undefined || row.insight === null || row.reviewedAt === null) return null;
   const insight = withCourses(row.insight);
-  const codes = insight.nextCourses.map((c) => c.code);
-  const joined = db
-    .select({ id: enrolments.id })
-    .from(enrolments)
-    .where(
-      and(
-        eq(enrolments.courseId, courses.id),
-        eq(enrolments.learnerId, row.learnerId),
-        eq(enrolments.status, 'ACTIVE'),
-      ),
-    );
-  const available =
-    codes.length === 0
-      ? []
-      : await db
-          .select({
-            courseId: courses.id,
-            code: courses.code,
-            title: courses.title,
-            summary: courses.summary,
-          })
-          .from(courses)
-          .where(
-            and(
-              inArray(courses.code, codes),
-              eq(courses.status, 'PUBLISHED'),
-              ne(courses.id, row.courseId),
-              notExists(joined),
-            ),
-          );
-  const nextCourses = insight.nextCourses.flatMap((pick): NextCourse[] => {
-    const course = available.find((c) => c.code === pick.code);
-    return course === undefined ? [] : [{ ...course, reason: pick.reason }];
-  });
   return {
     ...insight,
-    nextCourses,
+    nextCourses: await stillOpen(db, row.learnerId, insight.nextCourses),
     approvedAt: row.reviewedAt.toISOString(),
     automatic: row.triggerAttemptId !== null,
+    module: row.module,
   };
+}
+
+/**
+ * My courses: the courses suggested when the learner finished each of their courses (the
+ * latest course-completion analysis per course), newest first, each once, still open.
+ */
+export async function suggestedCourses(db: Db, learnerId: string): Promise<NextCourse[]> {
+  const rows = await db
+    .selectDistinctOn([aiAnalyses.enrolmentId], {
+      insight: aiAnalyses.insight,
+      reviewedAt: aiAnalyses.reviewedAt,
+    })
+    .from(aiAnalyses)
+    .innerJoin(enrolments, eq(enrolments.id, aiAnalyses.enrolmentId))
+    .innerJoin(triggerAttempt, eq(triggerAttempt.id, aiAnalyses.triggerAttemptId))
+    .innerJoin(triggerAssessment, eq(triggerAssessment.id, triggerAttempt.assessmentId))
+    .where(
+      and(
+        eq(enrolments.learnerId, learnerId),
+        inArray(enrolments.status, ['ACTIVE', 'COMPLETED']),
+        eq(aiAnalyses.status, 'APPROVED'),
+        eq(triggerAssessment.stage, 'COURSE_POST'),
+      ),
+    )
+    .orderBy(aiAnalyses.enrolmentId, desc(aiAnalyses.reviewedAt));
+  rows.sort((a, b) => (b.reviewedAt?.getTime() ?? 0) - (a.reviewedAt?.getTime() ?? 0));
+  const seen = new Set<string>();
+  const picks = rows
+    .flatMap((r) => r.insight?.nextCourses ?? [])
+    .filter((p) => !seen.has(p.code) && seen.add(p.code));
+  return stillOpen(db, learnerId, picks);
 }
