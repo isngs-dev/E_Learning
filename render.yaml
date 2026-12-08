@@ -55,15 +55,16 @@ services:
         value: 'false'
       - key: AUTH_SECRET
         generateValue: true
-      # Default database user until the runtime role exists (DEPLOYMENT.md A4).
+      # Runtime role (DML only), set in the dashboard: DEPLOYMENT.md A4.
       - key: DATABASE_URL
-        fromDatabase:
-          name: elearning-db-staging
-          property: connectionString
+        sync: false
+      # Migrations run as the default user and grant the runtime role its privileges.
       - key: DATABASE_MIGRATOR_URL
         fromDatabase:
           name: elearning-db-staging
           property: connectionString
+      - key: DATABASE_RUNTIME_ROLE
+        value: app_runtime
       - key: PUBLIC_ORIGIN # e.g. https://elearning-web-staging.onrender.com
         sync: false
       - key: STORAGE_BUCKET
@@ -86,10 +87,8 @@ services:
     envVars:
       - key: NODE_ENV
         value: production
-      - key: DATABASE_URL
-        fromDatabase:
-          name: elearning-db-staging
-          property: connectionString
+      - key: DATABASE_URL # runtime role, set in the dashboard: DEPLOYMENT.md A4
+        sync: false
       # D-37: every upload is scanned before it becomes available. Startup refuses off.
       - key: MALWARE_SCAN
         value: clamav

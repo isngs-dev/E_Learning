@@ -54,22 +54,23 @@ Staging and production get different values.
 ### 0.4 DigitalOcean Spaces (files, needed by both platforms)
 
 1. DigitalOcean → Spaces Object Storage → **Create bucket**. Use the same region as the app (e.g. `fra1`), set it **Restrict file listing** (private), and give it a name like `elearning-production` (or `-staging`). Leave the CDN off: files are served through short-lived signed links.
-2. Spaces → Access Keys → **Create access key**. Limit it to this bucket with read/write/delete, and save both parts.
-3. Turn on bucket versioning (D-27, so deleted or overwritten files can be recovered). With the AWS CLI:
+2. Spaces → Access Keys → **Create access key** for the app: **Limited Access**, this bucket only, Read/Write/Delete. Save both parts. This is the key the app uses.
+3. Bucket settings (versioning and the upload CORS rule) can't be changed with a limited key. Create a second, **temporary Full Access** key for steps 4 and 5, and **delete it** when they're done. Use it only on your own machine; it never goes into Render.
+4. Turn on bucket versioning (D-27, so deleted or overwritten files can be recovered). With the AWS CLI, using the temporary key (`aws configure --profile spaces-admin`, region `us-east-1`):
 
    ```powershell
-   aws s3api put-bucket-versioning --bucket elearning-production --versioning-configuration Status=Enabled --endpoint-url https://fra1.digitaloceanspaces.com
+   aws s3api put-bucket-versioning --bucket elearning-production --versioning-configuration Status=Enabled --endpoint-url https://fra1.digitaloceanspaces.com --profile spaces-admin
    ```
 
-   This uses the Spaces key from step 2 (`aws configure --profile spaces`, add `--profile spaces`).
-
-4. Set the upload CORS rule for your domain. This uses the repo's CLI from a built checkout (`npm ci`, then `npm run build`). Set the variables in that PowerShell session only:
+5. Set the upload CORS rule for your domain, also with the temporary key. This uses the repo's CLI from a built checkout (`npm ci`, then `npm run build`). Set the variables in that PowerShell session only:
 
    ```powershell
-   $env:PUBLIC_ORIGIN='https://learning.example.com'; $env:STORAGE_ENDPOINT='https://fra1.digitaloceanspaces.com'; $env:STORAGE_BUCKET='elearning-production'; $env:STORAGE_ACCESS_KEY_ID='<key id>'; $env:STORAGE_SECRET_ACCESS_KEY='<secret>'; node apps/api/dist/cli/storage-setup.js
+   $env:PUBLIC_ORIGIN='https://learning.example.com'; $env:STORAGE_ENDPOINT='https://fra1.digitaloceanspaces.com'; $env:STORAGE_BUCKET='elearning-production'; $env:STORAGE_ACCESS_KEY_ID='<temporary key id>'; $env:STORAGE_SECRET_ACCESS_KEY='<temporary secret>'; node apps/api/dist/cli/storage-setup.js
    ```
 
-   It logs `storage bucket ready`. Run it again whenever `PUBLIC_ORIGIN` changes.
+   It logs `storage bucket ready`. Run it again (with a temporary full-access key) whenever `PUBLIC_ORIGIN` changes.
+
+6. Delete the temporary key (Spaces → Access Keys), and remove its profile from `C:\Users\<you>\.aws\credentials`.
 
 App settings: `STORAGE_ENDPOINT=https://<region>.digitaloceanspaces.com`, `STORAGE_REGION=us-east-1` (the signing region Spaces expects), `STORAGE_BUCKET`, `STORAGE_ACCESS_KEY_ID`, `STORAGE_SECRET_ACCESS_KEY`.
 
@@ -113,8 +114,8 @@ Values entered here are managed in the dashboard from now on: later Blueprint sy
 ### A3. Address and uploads
 
 1. Check the web service's address at the top of its page. If it isn't the `PUBLIC_ORIGIN` you entered, fix `PUBLIC_ORIGIN` on web and worker (each service → Environment), and save. That redeploys them.
-2. Run step 0.4.4 with that address, so browsers may upload to the bucket.
-3. Custom domain (production, or later for staging): web service → Settings → **Custom Domains** → add the domain. Add the CNAME Render shows at your DNS provider; Render issues the TLS certificate once DNS resolves. Then set `PUBLIC_ORIGIN` to `https://<domain>` on web and worker, and rerun 0.4.4.
+2. Run step 0.4.5 with that address (temporary full-access key), so browsers may upload to the bucket.
+3. Custom domain (production, or later for staging): web service → Settings → **Custom Domains** → add the domain. Add the CNAME Render shows at your DNS provider; Render issues the TLS certificate once DNS resolves. Then set `PUBLIC_ORIGIN` to `https://<domain>` on web and worker, and rerun 0.4.5.
 
 ### A4. Runtime role (least privilege)
 
@@ -238,7 +239,7 @@ Do 0.3 and 0.4. Put the bucket in the same region as the app.
 ### B5. Domain and TLS
 
 1. App → Settings → **Domains**. The spec already lists the domain. Add the CNAME it shows (to `<app>.ondigitalocean.app`) at your DNS provider, or let DigitalOcean manage the zone.
-2. The certificate is issued automatically. Confirm `PUBLIC_ORIGIN` matches, and rerun 0.4.4 if it changed.
+2. The certificate is issued automatically. Confirm `PUBLIC_ORIGIN` matches, and rerun 0.4.5 if it changed.
 
 ### B6. First Admin
 
