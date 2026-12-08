@@ -24,7 +24,8 @@ export interface StorageConfig {
   STORAGE_SECRET_ACCESS_KEY: string;
 }
 
-export type Area = 'quarantine' | 'content';
+/** `imports` holds files staged for a seed command (cli/seed-iti-courses.ts); never served. */
+export type Area = 'quarantine' | 'content' | 'imports';
 
 /** Presigned upload-part links. Long enough for one 16 MiB part on a slow connection. */
 const PART_URL_SECONDS = 15 * 60;

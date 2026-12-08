@@ -147,7 +147,13 @@ export async function uploadResource(
   deps: { database: Database; storage: Storage; jobs: JobQueue },
   actor: Actor,
   topicId: string,
-  file: { filename: string; body: Buffer; title: string; description: string },
+  file: {
+    filename: string;
+    body: Buffer;
+    title: string;
+    description: string;
+    isRequired?: boolean;
+  },
 ) {
   const { database, storage, jobs } = deps;
   const { fileId, partCount } = await startUpload(database, storage, actor, topicId, {
@@ -163,7 +169,7 @@ export async function uploadResource(
     topicId,
     title: file.title,
     description: file.description,
-    isRequired: true,
+    isRequired: file.isRequired ?? true,
     parts: [{ partNumber: 1, etag }],
   });
 }

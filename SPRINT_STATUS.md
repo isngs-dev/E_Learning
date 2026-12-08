@@ -142,6 +142,14 @@ Requested by you. Course content only; creates no users.
   - PDF text extracts correctly after ligatures were turned off. Before that, "fi" was lost.
   - Unit 149/149 and integration 112/112 pass. `npm run lint`, `npm run typecheck`, `npm run build` and `npm run format:check` pass.
   - The demo video seed was refactored and typechecks, but its run was not repeated.
+- **Lesson videos (added 2026-12-08, on request):**
+  - Each of the 60 lessons gets a silent walkthrough video (WebM, 1280×720, about 54 s, about 3.5 MB). It shows the lesson title, then one slide per key point, the course's safety reminder and a recap.
+  - The video is added after the lesson notes as an **optional** resource. That way, adding it to the already-published courses does not change completion for anyone enrolled. The lesson notes PDF is the text alternative for the video (WCAG 1.2.1).
+  - The hosted image has no browser, so `record-iti-videos.ts` records the videos on a developer machine and uploads them to the bucket's new `imports` area. `seed-iti-courses` then attaches each one through quarantine and the scan, and deletes the staged copy. The `imports` area is never served.
+  - **Tests:**
+    - A throwaway database run: the first seed, with nothing staged, added PDFs only. After the ELE-101 videos were staged, the next seed attached 12 optional videos, all available, and the staged files were gone. A rerun added nothing.
+    - Frames checked visually.
+  - All 60 videos are recorded and staged in the staging bucket. They attach when the updated seed runs on staging.
 
 ## After Sprint 11: demo video courses and an unenrolled learner (2026-12-07)
 

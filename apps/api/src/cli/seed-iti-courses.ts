@@ -1,11 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { and, eq } from 'drizzle-orm';
+import { and, asc, eq, isNull } from 'drizzle-orm';
 import PDFDocument from 'pdfkit';
 import { pino } from 'pino';
 import { loadConfig } from '../config/env.ts';
 import { createDatabase } from '../db/client.ts';
-import { courses, users } from '../db/schema/index.ts';
+import { courses, learningResources, modules, topics, users } from '../db/schema/index.ts';
 import { startJobQueue } from '../jobs/queue.ts';
 import { loggerOptions } from '../lib/logger.ts';
 import { createStorage } from '../lib/storage.ts';
@@ -17,14 +17,15 @@ import {
   type Actor,
 } from '../modules/courses/service.ts';
 import { seedAssessments, uploadResource, waitForVerification } from './course-seeding.ts';
-import { ITI_COURSES, type ItiCourse, type Lesson } from './iti-courses.ts';
+import { ITI_COURSES, type ItiCourse, type Lesson, videoImportKey } from './iti-courses.ts';
 
 /**
  * Adds the five ITI trade courses (iti-courses.ts) as published courses: modules, lessons
  * with a generated PDF each, and published course and module pre- and post-assessments.
  * PDFs go through the normal quarantine path, so the worker must be running to check and
  * scan them before each course is published. Courses whose code already exists are left
- * alone, so it is safe to run again. Needs an active Admin; creates no users.
+ * alone, so it is safe to run again. Lesson videos staged by record-iti-videos are added
+ * to new and existing courses. Needs an active Admin; creates no users.
  *
  *   node apps/api/dist/cli/seed-iti-courses.js          (hosted, from the web service shell)
  *   npm run courses:seed-iti -w @elearning/api          (locally, with the worker running)
@@ -162,6 +163,67 @@ async function seedCourse(actor: Actor, course: ItiCourse) {
   logger.info({ code }, 'course published');
 }
 
+/**
+ * Attaches each lesson's walkthrough video from the bucket's `imports` area (uploaded by
+ * record-iti-videos), as an optional resource after the lesson notes, then removes the
+ * staged copy. Lessons that already have a video, or have none staged, are left alone.
+ */
+async function attachVideos(actor: Actor, course: ItiCourse) {
+  const [row] = await database.db
+    .select({ id: courses.id })
+    .from(courses)
+    .where(eq(courses.code, course.code));
+  if (row === undefined) return;
+  const liveModules = await database.db
+    .select({ id: modules.id })
+    .from(modules)
+    .where(and(eq(modules.courseId, row.id), isNull(modules.archivedAt)))
+    .orderBy(asc(modules.position));
+  let attached = 0;
+  let missing = 0;
+  for (const [m, { id: moduleId }] of liveModules.entries()) {
+    const lessonTopics = await database.db
+      .select({ id: topics.id, title: topics.title })
+      .from(topics)
+      .where(and(eq(topics.moduleId, moduleId), isNull(topics.archivedAt)))
+      .orderBy(asc(topics.position));
+    for (const [l, topic] of lessonTopics.entries()) {
+      const [video] = await database.db
+        .select({ id: learningResources.id })
+        .from(learningResources)
+        .where(
+          and(
+            eq(learningResources.topicId, topic.id),
+            eq(learningResources.kind, 'VIDEO'),
+            isNull(learningResources.archivedAt),
+          ),
+        );
+      if (video !== undefined) continue;
+      const key = videoImportKey(course.code, m, l);
+      const size = await storage.size('imports', key);
+      if (size === null) {
+        missing += 1;
+        continue;
+      }
+      await uploadResource({ database, storage, jobs }, actor, topic.id, {
+        filename: `${topic.title.replace(/[^A-Za-z0-9]+/g, '-').toLowerCase()}.webm`,
+        body: await storage.readRange('imports', key, 0, size - 1),
+        title: 'Video walkthrough',
+        description:
+          'A silent walkthrough of the key points, about one minute. The lesson notes have the same content.',
+        isRequired: false,
+      });
+      await storage.remove('imports', key);
+      attached += 1;
+    }
+  }
+  if (missing > 0) logger.warn({ code: course.code, missing }, 'lesson videos not staged; skipped');
+  if (attached === 0) return;
+  logger.info({ code: course.code, attached }, 'waiting for the worker to scan the videos');
+  await waitForVerification(database, row.id, VERIFY_TIMEOUT_MS);
+  logger.info({ code: course.code, attached }, 'lesson videos added');
+}
+
 try {
   const [admin] = await database.db
     .select({ id: users.id })
@@ -177,6 +239,7 @@ try {
   };
   for (const course of ITI_COURSES) {
     await seedCourse(actor, course);
+    await attachVideos(actor, course);
     await seedAssessments(database, logger, actor, course.code, course.quizzes);
   }
 } catch (err) {

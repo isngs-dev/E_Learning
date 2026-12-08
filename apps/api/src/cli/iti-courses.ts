@@ -19,6 +19,10 @@ export interface ItiCourse {
   quizzes: Quiz[];
 }
 
+/** Where record-iti-videos puts a lesson's video, under the bucket's `imports` area. */
+export const videoImportKey = (code: string, m: number, l: number) =>
+  `iti-videos/${code}/${String(m + 1)}-${String(l + 1)}.webm`;
+
 export const ITI_COURSES: ItiCourse[] = [
   {
     code: 'ELE-101',
