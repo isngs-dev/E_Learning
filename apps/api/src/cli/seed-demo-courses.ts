@@ -1,32 +1,21 @@
-import { randomBytes, randomUUID } from 'node:crypto';
-import { appendFile, mkdir, readFile, stat } from 'node:fs/promises';
+import { randomBytes } from 'node:crypto';
+import { appendFile, mkdir, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { pino } from 'pino';
 import { loadWorkerConfig } from '../config/env.ts';
-import { createDatabase } from '../db/client.ts';
 import {
-  accounts,
-  assessments,
-  courses,
-  fileObjects,
-  learningResources,
-  modules,
-  topics,
-  users,
-} from '../db/schema/index.ts';
+  type Quiz,
+  seedAssessments,
+  uploadResource,
+  waitForVerification,
+} from './course-seeding.ts';
+import { createDatabase } from '../db/client.ts';
+import { accounts, courses, users } from '../db/schema/index.ts';
 import { startJobQueue } from '../jobs/queue.ts';
 import { loggerOptions } from '../lib/logger.ts';
 import { createStorage } from '../lib/storage.ts';
-import {
-  addItem,
-  copyPreQuestions,
-  createAssessment,
-  createObjective,
-  publishAssessment,
-  updateDraftSettings,
-} from '../modules/assessments/service.ts';
 import { recordAudit } from '../modules/audit/record.ts';
 import {
   addModule,
@@ -35,7 +24,6 @@ import {
   createCourse,
   type Actor,
 } from '../modules/courses/service.ts';
-import { completeUpload, presignParts, startUpload } from '../modules/courses/uploads.ts';
 import { hashPassword } from '../modules/identity/password-hashing.ts';
 
 /**
@@ -379,12 +367,6 @@ const COURSES: DemoCourse[] = [
     ],
   },
 ];
-
-/** A true/false question, or a single-choice question with the correct option first. */
-type Question =
-  [stem: string, answer: boolean] | [stem: string, correct: string, ...wrong: string[]];
-/** One learning objective per module, and the questions that test it. */
-type Quiz = [objective: string, ...questions: Question[]];
 
 /**
  * Per course, one quiz per module in module order. Each module gets a pre- and a
@@ -932,107 +914,6 @@ const QUIZZES: Record<string, Quiz[]> = {
   ],
 };
 
-const PASS_MARK_PERCENT = 70;
-const MODULE_MINUTES = 10;
-const COURSE_MINUTES = 20;
-
-/** Single-choice options rotate so the correct answer is not always in the same place. */
-function itemFor(question: Question, objectiveId: string, n: number) {
-  const [stem, ...rest] = question;
-  if (typeof rest[0] === 'boolean') {
-    return {
-      question: { type: 'TRUE_FALSE' as const, stem, answer: rest[0] },
-      marks: 1,
-      objectiveIds: [objectiveId],
-    };
-  }
-  const texts = rest as string[];
-  const options = texts.map((text, i) => ({ id: randomUUID(), text, isCorrect: i === 0 }));
-  const shift = n % options.length;
-  return {
-    question: {
-      type: 'SINGLE_CHOICE' as const,
-      stem,
-      options: [...options.slice(shift), ...options.slice(0, shift)],
-    },
-    marks: 2,
-    objectiveIds: [objectiveId],
-  };
-}
-
-/** Publishes a pre-assessment, then a post-assessment with the same questions. */
-async function publishPair(
-  actor: Actor,
-  courseId: string,
-  moduleId: string | null,
-  label: string,
-  items: ReturnType<typeof itemFor>[],
-  minutes: number,
-) {
-  const stages =
-    moduleId === null
-      ? (['COURSE_PRE', 'COURSE_POST'] as const)
-      : (['MODULE_PRE', 'MODULE_POST'] as const);
-  const pre = await createAssessment(database, actor, courseId, {
-    stage: stages[0],
-    moduleId,
-    title: `${label} pre-assessment`,
-  });
-  for (const item of items) await addItem(database, actor, pre.id, item);
-  const settings = { passMarkPercent: PASS_MARK_PERCENT, timeLimitMinutes: minutes };
-  await updateDraftSettings(database, actor, pre.id, { ...settings, pairingMode: null });
-  await publishAssessment(database, actor, pre.id);
-  const post = await createAssessment(database, actor, courseId, {
-    stage: stages[1],
-    moduleId,
-    title: `${label} post-assessment`,
-  });
-  await updateDraftSettings(database, actor, post.id, {
-    ...settings,
-    pairingMode: 'SAME_QUESTIONS',
-  });
-  await copyPreQuestions(database, actor, post.id);
-  await publishAssessment(database, actor, post.id);
-}
-
-/** Adds objectives and published course and module pre/post assessments to a course without any. */
-async function seedAssessments(actor: Actor, course: DemoCourse) {
-  const quizzes = QUIZZES[course.code] ?? [];
-  const [row] = await database.db
-    .select({ id: courses.id })
-    .from(courses)
-    .where(eq(courses.code, course.code));
-  if (row === undefined) return;
-  const [existing] = await database.db
-    .select({ id: assessments.id })
-    .from(assessments)
-    .where(eq(assessments.courseId, row.id))
-    .limit(1);
-  if (existing !== undefined) {
-    logger.info({ code: course.code }, 'course already has assessments; skipped');
-    return;
-  }
-  const liveModules = await database.db
-    .select({ id: modules.id, title: modules.title })
-    .from(modules)
-    .where(and(eq(modules.courseId, row.id), isNull(modules.archivedAt)))
-    .orderBy(asc(modules.position));
-  const courseItems: ReturnType<typeof itemFor>[] = [];
-  for (const [m, [objective, ...questions]] of quizzes.entries()) {
-    const module = liveModules[m];
-    if (module === undefined) throw new Error(`${course.code} has no module ${m + 1}`);
-    const { id: objectiveId } = await createObjective(database, actor, row.id, {
-      statement: objective,
-    });
-    const items = questions.map((q, n) => itemFor(q, objectiveId, m + n));
-    await publishPair(actor, row.id, module.id, `Module ${m + 1}`, items, MODULE_MINUTES);
-    const [first] = questions;
-    if (first !== undefined) courseItems.push(itemFor(first, objectiveId, m + 1));
-  }
-  await publishPair(actor, row.id, null, 'Course', courseItems, COURSE_MINUTES);
-  logger.info({ code: course.code }, 'assessments published');
-}
-
 const LEARNER = { name: 'Daniel Mensah', email: 'daniel.mensah@example.com' };
 const VIDEO_SECONDS = 8;
 const RECORDING_CONCURRENCY = 6;
@@ -1131,42 +1012,12 @@ async function recordVideos(course: DemoCourse): Promise<Map<string, string>> {
 }
 
 async function uploadVideo(actor: Actor, topicId: string, path: string, title: string) {
-  const sizeBytes = (await stat(path)).size;
-  const filename = `${title.replace(/[^A-Za-z0-9]+/g, '-').toLowerCase()}.webm`;
-  const { fileId, partCount } = await startUpload(database, storage, actor, topicId, {
-    filename,
-    sizeBytes,
-  });
-  if (partCount !== 1) throw new Error(`expected one part for ${filename}`);
-  const { parts } = await presignParts(database, storage, fileId, [1]);
-  const response = await fetch(parts[0]?.url ?? '', { method: 'PUT', body: await readFile(path) });
-  const etag = response.headers.get('etag');
-  if (!response.ok || etag === null) throw new Error(`upload failed (${response.status})`);
-  await completeUpload(database, storage, jobs, actor, fileId, {
-    topicId,
+  await uploadResource({ database, storage, jobs }, actor, topicId, {
+    filename: `${title.replace(/[^A-Za-z0-9]+/g, '-').toLowerCase()}.webm`,
+    body: await readFile(path),
     title: 'Video lesson',
     description: `${title} (${VIDEO_SECONDS}-second demo clip)`,
-    isRequired: true,
-    parts: [{ partNumber: 1, etag }],
   });
-}
-
-async function waitForVerification(courseId: string) {
-  const deadline = Date.now() + VERIFY_TIMEOUT_MS;
-  for (;;) {
-    const files = await database.db
-      .select({ status: fileObjects.status })
-      .from(fileObjects)
-      .innerJoin(learningResources, eq(learningResources.fileObjectId, fileObjects.id))
-      .innerJoin(topics, eq(topics.id, learningResources.topicId))
-      .innerJoin(modules, eq(modules.id, topics.moduleId))
-      .where(eq(modules.courseId, courseId));
-    if (files.some((f) => f.status === 'REJECTED')) throw new Error('a video was rejected');
-    if (files.every((f) => f.status === 'AVAILABLE')) return;
-    if (Date.now() > deadline)
-      throw new Error('videos not verified in time: is the worker running?');
-    await new Promise((resolve) => setTimeout(resolve, 2000));
-  }
 }
 
 async function seedCourse(actor: Actor, course: DemoCourse) {
@@ -1195,7 +1046,7 @@ async function seedCourse(actor: Actor, course: DemoCourse) {
     }
   }
   logger.info({ code: course.code }, 'waiting for the worker to verify the videos');
-  await waitForVerification(created.id);
+  await waitForVerification(database, created.id, VERIFY_TIMEOUT_MS);
   await changeCourseStatus(database, actor, created.id, 'publish');
   logger.info({ code: course.code }, 'course published');
 }
@@ -1250,7 +1101,9 @@ try {
     ipAddress: null,
   };
   for (const course of COURSES) await seedCourse(actor, course);
-  for (const course of COURSES) await seedAssessments(actor, course);
+  for (const course of COURSES) {
+    await seedAssessments(database, logger, actor, course.code, QUIZZES[course.code] ?? []);
+  }
   await seedLearner(actor);
 } catch (err) {
   logger.fatal({ err }, 'demo seed failed');

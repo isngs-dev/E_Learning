@@ -19,7 +19,8 @@
     "admin:reset-mfa": "node --conditions=development --env-file-if-exists=../../.env src/cli/reset-mfa.ts",
     "admin:reset-mfa:prod": "node dist/cli/reset-mfa.js",
     "storage:setup": "node --conditions=development --env-file-if-exists=../../.env src/cli/storage-setup.ts",
-    "storage:setup:prod": "node dist/cli/storage-setup.js"
+    "storage:setup:prod": "node dist/cli/storage-setup.js",
+    "courses:seed-iti": "node --conditions=development --env-file-if-exists=../../.env src/cli/seed-iti-courses.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.17.0",

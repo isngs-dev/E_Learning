@@ -128,6 +128,21 @@ Branch `redesign/modern-ui` off `main`. **Not committed.** Requested by you: a m
 - **Note:** opening Notifications as Aisha marked her batch notice read (normal behaviour).
 - **Open:** The certificate "Download" cause is still unknown (React Router does not intercept plain links; the PDF is sent as an attachment).
 
+## After Sprint 11: five Nigerian ITI trade courses for staging (2026-12-08)
+
+Requested by you. Course content only; creates no users.
+
+- New CLI `apps/api/src/cli/seed-iti-courses.ts` (`node apps/api/dist/cli/seed-iti-courses.js` from the Render web shell; `npm run courses:seed-iti -w @elearning/api` locally). The content is in `iti-courses.ts`. The upload and assessment helpers moved out of `seed-demo-courses.ts` into a shared `course-seeding.ts`.
+- Courses: `ELE-101` Electrical Installation and Maintenance, `SOL-102` Solar PV System Installation, `WLD-103` Welding and Fabrication, `PLB-104` Plumbing and Pipe Fitting, `AUT-105` Motor Vehicle Mechanic Works. Each has 4 modules × 3 lessons. Every lesson has a generated A4 PDF of lesson notes: key points, a safety reminder and a note that practical work needs a qualified instructor. The content is written for Nigeria (230 V/50 Hz, NEMSA, SON, Harmattan, boreholes, PMS/AGO).
+- Assessments per course: 4 objectives (one per module). Module pre and post assessments have 3 questions and a 10-minute limit. Course pre and post assessments have 4 questions, one from each module, and a 20-minute limit. The pass mark is 70%. Questions are single-choice and true/false only, so they are auto-graded. Post-assessments use the same questions as the pre-assessment. No benchmarks.
+- PDFs go through quarantine, the signature check and the ClamAV scan before each course is published, so the worker must be running. Rerunning is safe: a course whose code already exists is skipped.
+- **Content not reviewed by a qualified instructor.** Have each trade's instructor check it before learners rely on it.
+- **Tests:**
+  - Two full runs against a throwaway database (since dropped): all 5 courses published, each with 12 files available and 10 assessments published, in about 130 s.
+  - PDF text extracts correctly after ligatures were turned off. Before that, "fi" was lost.
+  - Unit 149/149 and integration 112/112 pass. `npm run lint`, `npm run typecheck`, `npm run build` and `npm run format:check` pass.
+  - The demo video seed was refactored and typechecks, but its run was not repeated.
+
 ## After Sprint 11: demo video courses and an unenrolled learner (2026-12-07)
 
 Requested by you. Development data only; **not committed**.
